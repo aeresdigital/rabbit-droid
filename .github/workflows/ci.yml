@@ -1,0 +1,153 @@
+# Rabbit Droid · integração contínua
+#
+# Em todo push na main, pull request ou disparo manual: confere a formatação, roda o clippy
+# e os testes, empacota o app e guarda o pacote como artefato da execução.
+# Numa tag vX.Y.Z: faz o mesmo e publica uma versão no GitHub com o app e o executável.
+#
+# O executor do GitHub não tem Hypervisor.framework, então aqui o Android não liga. O CI testa
+# a compilação, os testes unitários, a linha de comando e a abertura da janela.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: Compilar, testar e empacotar (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      versao: ${{ steps.pacote.outputs.versao }}
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Instalar o Rust estável
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Reaproveitar a compilação anterior
+        uses: Swatinem/rust-cache@v2
+
+      - name: Conferir a versão da tag
+        if: github.ref_type == 'tag'
+        run: |
+          versao_cargo="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [[ "${GITHUB_REF_NAME#v}" != "$versao_cargo" ]]; then
+            echo "::error::A tag $GITHUB_REF_NAME não bate com a versão $versao_cargo do Cargo.toml. Ajuste a versão no Cargo.toml e crie a tag de novo."
+            exit 1
+          fi
+
+      - name: Formatação
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Testes
+        run: cargo test --locked
+
+      - name: Empacotar o app
+        id: pacote
+        env:
+          VERSAO: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: ./scripts/empacotar-macos.sh
+
+      - name: Testar a linha de comando
+        run: |
+          bin="dist/Rabbit Droid.app/Contents/MacOS/rabbit-droid"
+          "$bin" --version
+          "$bin" --help > /dev/null
+          "$bin" list
+          if ! "$bin" doctor; then
+            echo "::notice::O doctor apontou pendências. No executor do GitHub isso é esperado: ele não tem o Android Emulator nem Hypervisor.framework."
+          fi
+
+      # A janela usa Metal. Se o executor não oferecer GPU, este passo falha sem derrubar o CI.
+      - name: Abrir a janela e capturar a tela
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          RDROID_SCRIPT: "sleep 2000; shot ${{ runner.temp }}/janela.png; quit"
+        run: '"dist/Rabbit Droid.app/Contents/MacOS/rabbit-droid"'
+
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@v7
+        with:
+          name: rabbit-droid-${{ steps.pacote.outputs.versao }}-macos-arm64
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Guardar a captura da janela
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captura-da-janela
+          path: ${{ runner.temp }}/janela.png
+          if-no-files-found: ignore
+
+  publicar:
+    name: Publicar a versão
+    if: github.ref_type == 'tag'
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar o pacote
+        uses: actions/download-artifact@v8
+        with:
+          name: rabbit-droid-${{ needs.macos.outputs.versao }}-macos-arm64
+          path: dist
+
+      - name: Criar a versão no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.macos.outputs.versao }}
+        run: |
+          cat > notas.md <<NOTAS
+          ## Instalar
+
+          1. Baixe \`RabbitDroid-$VERSAO-macos-arm64.zip\`, abra o arquivo e arraste o **Rabbit Droid** para Aplicativos.
+          2. Na primeira abertura, o macOS bloqueia o app porque ele não é notarizado pela Apple. Abra **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**. Pelo terminal, o mesmo efeito:
+
+             \`\`\`bash
+             xattr -dr com.apple.quarantine "/Applications/Rabbit Droid.app"
+             \`\`\`
+
+          Para usar só no terminal, baixe \`rabbit-droid-$VERSAO-macos-arm64.tar.gz\`, extraia e coloque o \`rabbit-droid\` numa pasta do PATH.
+
+          Requisitos: Mac com Apple Silicon e Android SDK com o pacote Android Emulator. Confira com \`rabbit-droid doctor\`.
+          NOTAS
+
+          extras=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            extras+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Rabbit Droid $VERSAO" \
+            --notes-file notas.md \
+            --generate-notes \
+            "${extras[@]}"

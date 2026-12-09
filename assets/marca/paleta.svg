@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 788 120" role="img">
+  <title>Paleta Rabbit Squad</title>
+<rect x="0" y="0" width="148" height="120" rx="14" fill="#142820"/>
+<text x="14" y="30" font-family="Avenir Next, system-ui, sans-serif" font-weight="800" font-size="17" fill="#F5F1E7">Floresta</text>
+<text x="14" y="52" font-family="Avenir Next, system-ui, sans-serif" font-weight="500" font-size="12" fill="#F5F1E7" opacity=".8">Fundo escuro</text>
+<text x="14" y="104" font-family="Menlo, ui-monospace, monospace" font-size="12" fill="#F5F1E7">#142820</text>
+<rect x="160" y="0" width="148" height="120" rx="14" fill="#F5F1E7" stroke="#D9D2C0"/>
+<text x="174" y="30" font-family="Avenir Next, system-ui, sans-serif" font-weight="800" font-size="17" fill="#142820">Papel</text>
+<text x="174" y="52" font-family="Avenir Next, system-ui, sans-serif" font-weight="500" font-size="12" fill="#142820" opacity=".8">Fundo claro</text>
+<text x="174" y="104" font-family="Menlo, ui-monospace, monospace" font-size="12" fill="#142820">#F5F1E7</text>
+<rect x="320" y="0" width="148" height="120" rx="14" fill="#A9CD9B"/>
+<text x="334" y="30" font-family="Avenir Next, system-ui, sans-serif" font-weight="800" font-size="17" fill="#142820">Sálvia</text>
+<text x="334" y="52" font-family="Avenir Next, system-ui, sans-serif" font-weight="500" font-size="12" fill="#142820" opacity=".8">Acento principal</text>
+<text x="334" y="104" font-family="Menlo, ui-monospace, monospace" font-size="12" fill="#142820">#A9CD9B</text>
+<rect x="480" y="0" width="148" height="120" rx="14" fill="#E9D7B4"/>
+<text x="494" y="30" font-family="Avenir Next, system-ui, sans-serif" font-weight="800" font-size="17" fill="#142820">Creme</text>
+<text x="494" y="52" font-family="Avenir Next, system-ui, sans-serif" font-weight="500" font-size="12" fill="#142820" opacity=".8">Cor de apoio</text>
+<text x="494" y="104" font-family="Menlo, ui-monospace, monospace" font-size="12" fill="#142820">#E9D7B4</text>
+<rect x="640" y="0" width="148" height="120" rx="14" fill="#CD8058"/>
+<text x="654" y="30" font-family="Avenir Next, system-ui, sans-serif" font-weight="800" font-size="17" fill="#142820">Argila</text>
+<text x="654" y="52" font-family="Avenir Next, system-ui, sans-serif" font-weight="500" font-size="12" fill="#142820" opacity=".8">Detalhes</text>
+<text x="654" y="104" font-family="Menlo, ui-monospace, monospace" font-size="12" fill="#142820">#CD8058</text>
+</svg>

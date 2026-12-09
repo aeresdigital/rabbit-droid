@@ -1,0 +1,30 @@
+[package]
+name = "rabbit-droid"
+description = "Rabbit Droid: simulador Android leve para macOS, da Rabbit Squad"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "fs"] }
+h2 = "0.4"
+http = "1"
+bytes = "1"
+prost = "0.14"
+png = "0.18"
+libc = "0.2"
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "clipboard", "default_fonts"] }
+rfd = { version = "0.18", default-features = false }
+# Já fazem parte da árvore (via winit); usados para pedir ao macOS que não "cochile" o app.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
