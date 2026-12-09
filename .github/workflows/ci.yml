@@ -4,9 +4,9 @@
 # formatação, roda o clippy e os testes, empacota o app, testa a linha de comando e a janela e
 # guarda os pacotes como artefatos da execução.
 #
-# No Linux o executor tem KVM: um Android de verdade liga, é capturado pela linha de comando e
-# aparece na janela do Rabbit Droid. Os executores de macOS e Windows não oferecem virtualização
-# aninhada; neles o CI testa compilação, testes, pacotes, instalador e a abertura da janela.
+# No Linux (KVM) e no Windows (WHPX) o executor tem virtualização: um Android de verdade liga, é
+# usado pela linha de comando e aparece na janela do Rabbit Droid. O executor de macOS não oferece
+# Hypervisor.framework; nele o CI testa compilação, testes, pacote e a abertura da janela.
 #
 # Numa tag vX.Y.Z: faz tudo isso e publica uma versão no GitHub com os pacotes dos três sistemas.
 
@@ -253,7 +253,7 @@ jobs:
         env:
           RDROID_SCRIPT: "wait frame; sleep 3000; shot ${{ runner.temp }}/janela-linux.png; quit"
         run: |
-          xvfb-run -a -s "-screen 0 1600x1200x24" rabbit-droid run "$AVD" --gpu swiftshader_indirect
+          xvfb-run -a -s "-screen 0 1600x1200x24" rabbit-droid run "$AVD" --gpu swiftshader_indirect --no-save
           ls -l "$RUNNER_TEMP/janela-linux.png"
 
       - name: Desligar
@@ -264,7 +264,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: captura-linux
+          name: captura-linux-android
           path: |
             ${{ runner.temp }}/*.png
             ~/.local/state/rabbit-droid/logs/
@@ -371,10 +371,118 @@ jobs:
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------------------------
+  # Extrai o .zip num Windows limpo, liga um Android x86_64 com WHPX e abre a janela.
+  windows-android:
+    name: Windows · Android de verdade
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      IMAGEM: "system-images;android-34;default;x86_64"
+      AVD: CI_Pixel
+      RDROID_BOOT_TIMEOUT: "900"
+    steps:
+      - name: Baixar o pacote
+        uses: actions/download-artifact@v8
+        with:
+          name: rabbit-droid-${{ needs.windows.outputs.versao }}-windows-x64
+          path: dist
+
+      - name: Extrair o Rabbit Droid
+        run: |
+          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath "$env:RUNNER_TEMP\rabbit-droid"
+          $pasta = (Get-ChildItem "$env:RUNNER_TEMP\rabbit-droid" -Directory | Select-Object -First 1).FullName
+          Add-Content -Path $env:GITHUB_PATH -Value $pasta
+          Get-ChildItem $pasta
+
+      - name: Verificar a aceleração
+        id: accel
+        run: |
+          $saida = rabbit-droid doctor | Out-String
+          Write-Output $saida
+          if ($saida -match 'INDISPON') {
+            Write-Output "::warning::Este executor não tem aceleração (WHPX). O teste com Android de verdade foi pulado."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'ok=false'
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'ok=true'
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Reaproveitar a imagem do Android
+        if: steps.accel.outputs.ok == 'true'
+        uses: actions/cache@v6
+        with:
+          path: C:\Android\android-sdk\system-images\android-34\default\x86_64
+          key: imagem-android-34-default-x86_64-windows-v1
+
+      # O sdkmanager.bat precisa do nome da imagem entre aspas (por causa dos ";"), então roda no cmd.
+      - name: Instalar a imagem do Android
+        if: steps.accel.outputs.ok == 'true'
+        shell: cmd
+        run: |
+          set SDKM=%ANDROID_HOME%\cmdline-tools\latest\bin\sdkmanager.bat
+          (for /l %%i in (1,1,30) do @echo y) | call "%SDKM%" --licenses > nul 2>&1
+          call "%SDKM%" --install "%IMAGEM%" > "%RUNNER_TEMP%\sdkmanager.log" 2>&1 || (powershell -Command "Get-Content -Tail 40 $env:RUNNER_TEMP\sdkmanager.log" & exit /b 1)
+          rabbit-droid images
+
+      - name: Criar o dispositivo
+        if: steps.accel.outputs.ok == 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rabbit-droid create $env:AVD --image android-34 --ram 2048 --cores 2
+          rabbit-droid list
+
+      - name: Ligar o Android sem janela
+        if: steps.accel.outputs.ok == 'true'
+        timeout-minutes: 16
+        run: rabbit-droid start $env:AVD --gpu swiftshader_indirect --no-save
+
+      - name: Usar o Android pela linha de comando
+        if: steps.accel.outputs.ok == 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Write-Output "Android $(rabbit-droid shell $env:AVD getprop ro.build.version.release)"
+          rabbit-droid shell $env:AVD getprop ro.product.cpu.abi
+          rabbit-droid open $env:AVD "https://github.com"
+          Start-Sleep -Seconds 5
+          rabbit-droid shot $env:AVD "$env:RUNNER_TEMP\android-windows.png"
+          Get-Item "$env:RUNNER_TEMP\android-windows.png"
+
+      - name: Abrir o dispositivo na janela do Rabbit Droid
+        if: steps.accel.outputs.ok == 'true'
+        timeout-minutes: 4
+        env:
+          RDROID_SCRIPT: "wait frame; sleep 3000; shot ${{ runner.temp }}/janela-android-windows.png; quit"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rabbit-droid run $env:AVD --gpu swiftshader_indirect --no-save
+          Get-Item "$env:RUNNER_TEMP/janela-android-windows.png"
+
+      - name: Desligar
+        if: always() && steps.accel.outputs.ok == 'true'
+        run: |
+          rabbit-droid stop --all
+          $global:LASTEXITCODE = 0
+
+      - name: Guardar capturas e logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captura-windows-android
+          path: |
+            ${{ runner.temp }}/*.png
+            ~/AppData/Local/Rabbit Droid/Logs/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------------------------
   publicar:
     name: Publicar a versão
     if: github.ref_type == 'tag'
-    needs: [macos, linux, linux-android, windows]
+    needs: [macos, linux, linux-android, windows, windows-android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -421,7 +529,8 @@ jobs:
 
           **Windows:** o instalador ainda não é assinado. Se o SmartScreen avisar, clique em
           **Mais informações › Executar assim mesmo**. Ative a **Plataforma do Hipervisor do Windows**
-          para o Android rodar acelerado.
+          para o Android rodar acelerado:
+          \`Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform\` no PowerShell como administrador.
 
           Confira os downloads com \`SHA256SUMS.txt\`.
           NOTAS

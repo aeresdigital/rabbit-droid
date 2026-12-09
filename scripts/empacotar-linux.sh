@@ -88,7 +88,7 @@ Description: Simulador Android leve da Rabbit Squad
  está instalado (Android Studio ou command-line tools) e a aceleração KVM.
  .
  Comandos: rabbit-droid (janela), rabbit-droid list, start, stop, shot,
- install, create e doctor. Veja `rabbit-droid help`.
+ install, create e doctor. Ajuda completa: rabbit-droid help
 EOF
 cat > "$deb/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

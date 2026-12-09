@@ -59,6 +59,15 @@ fn human_size(b: u64) -> String {
     if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", b as f64 / (1024.0 * 1024.0)) }
 }
 
+/// Modos de GPU do engine oferecidos nas configurações do dispositivo.
+const GPU_MODOS: &[(&str, &str)] = &[
+    ("host", "GPU do computador"),
+    ("auto", "Automático"),
+    ("swiftshader_indirect", "Software, sem GPU"),
+    #[cfg(windows)]
+    ("angle_indirect", "ANGLE (DirectX)"),
+];
+
 pub fn host_cores() -> u32 {
     std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4)
 }
@@ -397,6 +406,22 @@ impl Home {
                         ui.label("Núcleos");
                         ui.add(egui::Slider::new(&mut f.cores, 1..=host_cores().min(8)));
                         ui.end_row();
+                        ui.label("GPU");
+                        let padrao = format!("Padrão do sistema ({})", crate::plataforma::default_gpu());
+                        let nome = |g: Option<&str>| match g {
+                            None => padrao.clone(),
+                            Some(g) => GPU_MODOS.iter().find(|(id, _)| *id == g).map_or_else(|| g.to_string(), |(_, n)| n.to_string()),
+                        };
+                        egui::ComboBox::from_id_salt("config-gpu").width(220.0).selected_text(nome(f.opts.gpu.as_deref())).show_ui(
+                            ui,
+                            |ui| {
+                                ui.selectable_value(&mut f.opts.gpu, None, padrao.clone());
+                                for (id, n) in GPU_MODOS {
+                                    ui.selectable_value(&mut f.opts.gpu, Some(id.to_string()), *n);
+                                }
+                            },
+                        );
+                        ui.end_row();
                         ui.label("adb reverse");
                         ui.add(egui::TextEdit::singleline(&mut f.reverse).hint_text("portas, ex.: 8081, 3000").desired_width(220.0));
                         ui.end_row();
@@ -409,7 +434,7 @@ impl Home {
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(
-                            "Mudar memória, núcleos, áudio ou câmeras invalida o snapshot: a próxima abertura faz boot completo.",
+                            "Mudar memória, núcleos, GPU, áudio ou câmeras invalida o snapshot: a próxima abertura faz boot completo.",
                         )
                         .color(theme::MUTED)
                         .size(11.5),
