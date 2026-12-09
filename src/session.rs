@@ -717,6 +717,8 @@ async fn send_input(ch: &Channel, stream: &mut Option<ClientStream<proto::InputE
 async fn video_task(ch: Channel, shared: Arc<Shared>, mut size_rx: watch::Receiver<(u32, u32)>) {
     let mut seq = 0u64;
     let mut failures = 0u32;
+    // Ligado quando o engine não escreve na nossa região de memória compartilhada.
+    let mut sem_shm = false;
     loop {
         let (w, h) = *size_rx.borrow_and_update();
         if w < 16 || h < 16 {
@@ -726,7 +728,8 @@ async fn video_task(ch: Channel, shared: Arc<Shared>, mut size_rx: watch::Receiv
             continue;
         }
         // Depois de falhas repetidas com memória compartilhada, cai para pixels na mensagem.
-        let shm = if failures < 3 { Shm::create(w as usize * h as usize * 4).ok().map(Arc::new) } else { None };
+        let shm = if failures < 3 && !sem_shm { Shm::create(w as usize * h as usize * 4).ok().map(Arc::new) } else { None };
+        let mut conferir_shm = shm.is_some();
         let fmt = proto::ImageFormat {
             format: proto::img::RGBA8888,
             width: w,
@@ -759,6 +762,20 @@ async fn video_task(ch: Channel, shared: Arc<Shared>, mut size_rx: watch::Receiv
                         if f.width == 0 || f.height == 0 {
                             continue;
                         }
+                        // O primeiro quadro pela memória compartilhada veio todo zerado? Confere com
+                        // uma captura comum: se ela tem conteúdo, o engine escreve em outra região.
+                        if conferir_shm && img.image.is_empty() {
+                            conferir_shm = false;
+                            if let Some(s) = &shm
+                                && zerado(s.bytes())
+                                && let Ok(amostra) = ch.screenshot(&proto::ImageFormat { format: proto::img::RGBA8888, width: (w / 4).max(16), height: (h / 4).max(16), ..Default::default() }).await
+                                && !zerado(&amostra.image)
+                            {
+                                eprintln!("aviso: o engine não escreve na memória compartilhada; recebendo os pixels pela mensagem");
+                                sem_shm = true;
+                                break;
+                            }
+                        }
                         seq += 1;
                         {
                             let mut fr = shared.frame.lock().unwrap();
@@ -787,6 +804,13 @@ async fn video_task(ch: Channel, shared: Arc<Shared>, mut size_rx: watch::Receiv
             }
         }
     }
+}
+
+/// Nenhum pixel com conteúdo numa amostra de ~1000 pixels espalhados pelo quadro RGBA. A amostra
+/// pega pixels inteiros: um passo em bytes múltiplo de 4 leria sempre o mesmo canal de cor.
+pub(crate) fn zerado(bytes: &[u8]) -> bool {
+    let pixels = bytes.len() / 4;
+    bytes.as_chunks::<4>().0.iter().step_by((pixels / 1024).max(1)).all(|p| *p == [0, 0, 0, 0])
 }
 
 async fn boot_task(ch: Channel, shared: Arc<Shared>, sdk: Sdk, avd: Avd, running: Running, t0: Instant) {
@@ -965,6 +989,18 @@ fn parse_logcat(line: &str) -> Option<LogLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quadro_zerado_so_quando_nao_ha_conteudo() {
+        assert!(zerado(&vec![0u8; 1080 * 2424 * 4]));
+        assert!(zerado(&[]));
+        // Tela preta do Android: RGB zero, alfa 255.
+        let preta: Vec<u8> = (0..64 * 64).flat_map(|_| [0, 0, 0, 255]).collect();
+        assert!(!zerado(&preta));
+        // Só azul, numa tela do tamanho de um Pixel 9.
+        let azul: Vec<u8> = (0..1080 * 2424).flat_map(|_| [0, 0, 200, 0]).collect();
+        assert!(!zerado(&azul));
+    }
 
     #[test]
     fn logcat_threadtime_separa_as_colunas() {

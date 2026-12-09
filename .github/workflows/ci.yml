@@ -259,7 +259,7 @@ jobs:
         if: steps.kvm.outputs.ok == 'true'
         timeout-minutes: 4
         env:
-          RDROID_SCRIPT: "wait frame; sleep 3000; shot ${{ runner.temp }}/janela-linux.png; quit"
+          RDROID_SCRIPT: "wait frame; sleep 3000; expect video; shot ${{ runner.temp }}/janela-linux.png; quit"
         run: |
           xvfb-run -a -s "-screen 0 1600x1200x24" rabbit-droid run "$AVD" --gpu swiftshader_indirect --no-save
           ls -l "$RUNNER_TEMP/janela-linux.png"
@@ -469,7 +469,7 @@ jobs:
         if: steps.accel.outputs.ok == 'true'
         timeout-minutes: 4
         env:
-          RDROID_SCRIPT: "wait frame; sleep 3000; shot ${{ runner.temp }}/janela-android-windows.png; quit"
+          RDROID_SCRIPT: "wait frame; sleep 3000; expect video; shot ${{ runner.temp }}/janela-android-windows.png; quit"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           rabbit-droid run $env:AVD --gpu swiftshader_indirect --no-save

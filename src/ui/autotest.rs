@@ -7,6 +7,7 @@
 //! ```text
 //! wait ready            espera o Android ficar pronto (e o primeiro quadro chegar)
 //! wait frame            espera o próximo quadro de vídeo
+//! expect video          confere se o último quadro tem conteúdo; se não, o app sai com erro
 //! sleep 500             espera N ms
 //! shot /tmp/a.png       salva a janela inteira em PNG
 //! tap 0.5 0.9           toca na tela do aparelho (coordenadas 0..1 da tela)
@@ -22,8 +23,16 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Alguma verificação do roteiro falhou: o app termina com código de erro.
+static FALHOU: AtomicBool = AtomicBool::new(false);
+
+pub fn falhou() -> bool {
+    FALHOU.load(Ordering::Relaxed)
+}
 
 /// O que o roteiro precisa saber da tela atual.
 pub struct Probe {
@@ -31,6 +40,8 @@ pub struct Probe {
     pub screen: Option<egui::Rect>,
     pub ready: bool,
     pub frames: u64,
+    /// O último quadro tem conteúdo (algum pixel diferente de zero)? `None` sem quadro.
+    pub video: Option<bool>,
     /// Fase atual, para registrar as transições.
     pub phase: String,
     /// Resumo da latência de vídeo (texto pronto), para o passo `stats`.
@@ -40,6 +51,7 @@ pub struct Probe {
 enum Step {
     WaitReady,
     WaitFrame,
+    ExpectVideo,
     Sleep(Duration),
     Shot(String),
     Tap(f32, f32),
@@ -110,6 +122,7 @@ fn parse(src: &str) -> Result<VecDeque<Step>, String> {
         let step = match cmd {
             "wait" if rest == "ready" => Step::WaitReady,
             "wait" if rest == "frame" => Step::WaitFrame,
+            "expect" if rest == "video" => Step::ExpectVideo,
             "sleep" if nums.len() == 1 => Step::Sleep(Duration::from_millis(nums[0] as u64)),
             "shot" if !rest.is_empty() => Step::Shot(rest.to_string()),
             "tap" if nums.len() == 2 => Step::Tap(nums[0], nums[1]),
@@ -257,6 +270,17 @@ impl Script {
                 self.log("dispositivo pronto e com vídeo");
             }
             Step::WaitFrame => self.active = Active::WaitingFrame(probe.frames),
+            Step::ExpectVideo => match probe.video {
+                Some(true) => self.log("vídeo com conteúdo"),
+                Some(false) => {
+                    self.log("FALHA: o último quadro de vídeo está vazio (todos os pixels zerados)");
+                    FALHOU.store(true, Ordering::Relaxed);
+                }
+                None => {
+                    self.log("FALHA: nenhum quadro de vídeo chegou");
+                    FALHOU.store(true, Ordering::Relaxed);
+                }
+            },
             Step::Sleep(d) => self.active = Active::Sleeping(Instant::now() + *d),
             Step::Shot(path) => {
                 let done = Arc::new(Mutex::new(false));
@@ -328,6 +352,13 @@ mod tests {
         assert!(matches!(s[3], Step::Key(Key::ArrowLeft, m) if m.command && !m.shift));
         assert!(matches!(&s[4], Step::Shot(p) if p == "/tmp/a.png"));
         assert!(matches!(s[5], Step::Quit));
+    }
+
+    #[test]
+    fn roteiro_confere_o_video() {
+        let s = parse("wait frame; expect video; quit").unwrap();
+        assert!(matches!(s[1], Step::ExpectVideo));
+        assert!(parse("expect audio").is_err());
     }
 
     #[test]

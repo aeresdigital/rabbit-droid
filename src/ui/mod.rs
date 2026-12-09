@@ -180,7 +180,11 @@ pub fn run(initial: Option<(Avd, LaunchOptions)>) -> Result<()> {
             Ok(Box::new(App::new(&cc.egui_ctx, initial)))
         }),
     )
-    .map_err(|e| Error(format!("falha ao abrir a janela: {e}")))
+    .map_err(|e| Error(format!("falha ao abrir a janela: {e}")))?;
+    if autotest::falhou() {
+        return Err(Error("o roteiro de autoteste encontrou falhas (veja as linhas FALHA acima)".into()));
+    }
+    Ok(())
 }
 
 impl App {
@@ -371,9 +375,14 @@ impl eframe::App for App {
                 screen: dv.screen_rect(),
                 ready: dv.session.shared.phase() == crate::session::Phase::Ready,
                 frames: dv.session.shared.frames.load(std::sync::atomic::Ordering::Relaxed),
+                video: {
+                    let fr = dv.session.shared.frame.lock().unwrap();
+                    let bytes = fr.inline.as_deref().or(fr.shm.as_deref().map(|s| s.bytes()));
+                    bytes.map(|b| !crate::session::zerado(b))
+                },
                 phase: format!("{:?}", dv.session.shared.phase()),
             },
-            _ => autotest::Probe { screen: None, ready: false, frames: 0, phase: "Home".into(), stats: String::new() },
+            _ => autotest::Probe { screen: None, ready: false, frames: 0, video: None, phase: "Home".into(), stats: String::new() },
         };
         script.drive(ctx, raw, &probe);
         if std::mem::take(&mut script.reset_stats)

@@ -4,7 +4,8 @@
 //! metadados e o Rabbit Droid envia os bytes direto desta região para a GPU.
 //!
 //! macOS e Linux usam um objeto POSIX shm; o Windows usa um mapeamento de arquivo com nome.
-//! Nos dois casos o engine abre a região pelo nome informado em `ImageTransport.handle`.
+//! Nos dois casos o engine abre a região pelo nome informado em `ImageTransport.handle`; no
+//! Windows ele acrescenta `SHM_` ao nome (`SharedMemory_win32.cpp` do AEMU).
 //! Se o engine recusar a região, `session` passa a receber os pixels dentro da mensagem.
 
 use crate::bail;
@@ -108,7 +109,10 @@ mod imp {
     pub struct Handle(HANDLE);
 
     pub fn create(name: &str, len: usize) -> Result<(*mut u8, Handle)> {
-        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        // O engine abre `SHM_<handle>` com CreateFileMappingW, que cria a região se ela não
+        // existir: com outro nome, ele escreveria numa região só dele e a tela ficaria vazia.
+        let os_name = format!("SHM_{name}");
+        let wide: Vec<u16> = os_name.encode_utf16().chain(std::iter::once(0)).collect();
         let size = len as u64;
         unsafe {
             let h =
@@ -118,7 +122,7 @@ mod imp {
             }
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 CloseHandle(h);
-                bail!("já existe uma região chamada {name}");
+                bail!("já existe uma região chamada {os_name}");
             }
             let view = MapViewOfFile(h, FILE_MAP_READ, 0, 0, len);
             if view.Value.is_null() {

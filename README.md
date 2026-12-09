@@ -388,7 +388,7 @@ Um roteiro injeta mouse e teclado pelo mesmo caminho dos eventos reais e salva c
 RDROID_SCRIPT="wait ready; tap 0.5 0.5; sleep 800; shot /tmp/tela.png; stats; quit" rabbit-droid run Meu_Pixel
 ```
 
-Passos: `wait ready`, `wait frame`, `sleep <ms>`, `shot <png>`, `tap <x> <y>`, `swipe <x0> <y0> <x1> <y1> <ms>`, `click <x> <y>`, `key cmd+ArrowLeft`, `type <texto>`, `mark <rótulo>`, `stats`, `reset-stats`, `focus` e `quit`. As coordenadas de `tap` e `swipe` vão de 0 a 1 na tela do aparelho. Em `key`, `cmd` é a tecla dos atalhos do sistema: ⌘ no macOS, Ctrl no Linux e no Windows.
+Passos: `wait ready`, `wait frame`, `expect video` (falha se o último quadro estiver vazio; o app sai com erro), `sleep <ms>`, `shot <png>`, `tap <x> <y>`, `swipe <x0> <y0> <x1> <y1> <ms>`, `click <x> <y>`, `key cmd+ArrowLeft`, `type <texto>`, `mark <rótulo>`, `stats`, `reset-stats`, `focus` e `quit`. As coordenadas de `tap` e `swipe` vão de 0 a 1 na tela do aparelho. Em `key`, `cmd` é a tecla dos atalhos do sistema: ⌘ no macOS, Ctrl no Linux e no Windows.
 
 No Windows, defina a variável no PowerShell antes de abrir:
 
