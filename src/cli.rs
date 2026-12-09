@@ -247,7 +247,7 @@ fn start(args: &[String]) -> Result<()> {
     let pid = engine::launch(&sdk, &avd, &opts)?;
     // Máquinas sem GPU (CI, servidores) podem levar mais que 5 minutos no primeiro boot.
     let limite_boot = Duration::from_secs(std::env::var("RDROID_BOOT_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(300));
-    let r = engine::wait_discovery(pid, &avd, Duration::from_secs(30))
+    let r = engine::wait_discovery(pid, &avd, engine::DISCOVERY_TIMEOUT)
         .map_err(|e| crate::error::Error(format!("{e}\n--- log do engine ---\n{}", engine::log_tail(&avd, 15))))?;
     let t_disc = t0.elapsed();
     let res: Result<()> = rt().block_on(async {

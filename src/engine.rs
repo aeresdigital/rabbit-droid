@@ -260,6 +260,10 @@ pub fn launch(sdk: &Sdk, avd: &Avd, o: &LaunchOptions) -> Result<i32> {
     Ok(pid)
 }
 
+/// Quanto esperar o engine publicar as portas. Costuma levar menos de 1 s; na primeira abertura,
+/// num disco lento (comum no Windows), criar a partição de dados de vários GB leva bem mais.
+pub const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Espera o engine publicar o arquivo de descoberta (portas e token).
 ///
 /// No macOS e no Linux o `emulator` vira o próprio engine (mesmo PID). No Windows ele abre o

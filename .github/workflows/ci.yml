@@ -193,6 +193,13 @@ jobs:
           sudo apt-get install -y "./dist/${{ needs.linux.outputs.deb }}" xvfb mesa-vulkan-drivers libgl1-mesa-dri
           rabbit-droid --version
 
+      # O engine pede 1,6 vez o tamanho da partição de dados livre no disco (cerca de 10 GB).
+      - name: Liberar espaço em disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          df -h /
+
       - name: Liberar o KVM
         id: kvm
         run: |
@@ -261,6 +268,10 @@ jobs:
         if: always() && steps.kvm.outputs.ok == 'true'
         run: rabbit-droid stop --all || true
 
+      - name: Juntar os logs do engine
+        if: always()
+        run: cp -r ~/.local/state/rabbit-droid/logs "$RUNNER_TEMP/logs-do-engine" 2>/dev/null || true
+
       - name: Guardar capturas e logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -268,7 +279,7 @@ jobs:
           name: captura-linux-android
           path: |
             ${{ runner.temp }}/*.png
-            ~/.local/state/rabbit-droid/logs/
+            ${{ runner.temp }}/logs-do-engine/
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------------------------
@@ -470,6 +481,11 @@ jobs:
           rabbit-droid stop --all
           $global:LASTEXITCODE = 0
 
+      # O upload precisa de tudo no mesmo disco: os logs ficam em C: e a pasta temporária em D:.
+      - name: Juntar os logs do engine
+        if: always()
+        run: Copy-Item -Recurse "$env:LOCALAPPDATA\Rabbit Droid\Logs" "$env:RUNNER_TEMP\logs-do-engine" -ErrorAction SilentlyContinue
+
       - name: Guardar capturas e logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -477,7 +493,7 @@ jobs:
           name: captura-windows-android
           path: |
             ${{ runner.temp }}/*.png
-            ~/AppData/Local/Rabbit Droid/Logs/
+            ${{ runner.temp }}/logs-do-engine/
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------------------------

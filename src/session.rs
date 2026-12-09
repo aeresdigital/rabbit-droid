@@ -423,7 +423,7 @@ async fn run(
             let (sdk2, avd2, opts2) = (sdk.clone(), avd.clone(), opts.clone());
             let r = tokio::task::spawn_blocking(move || -> Result<Running> {
                 let pid = engine::launch(&sdk2, &avd2, &opts2)?;
-                engine::wait_discovery(pid, &avd2, Duration::from_secs(30))
+                engine::wait_discovery(pid, &avd2, engine::DISCOVERY_TIMEOUT)
             })
             .await
             .map_err(|e| Error(e.to_string()))?
