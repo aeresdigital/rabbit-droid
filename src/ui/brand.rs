@@ -20,14 +20,15 @@ fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((info.width, info.height, rgba))
 }
 
-/// As fontes embutidas do egui não têm os símbolos de teclado do Mac (⌘ ⌥ ⇧ ⌫) nem setas.
-/// A Apple Symbols vem com todo macOS e cobre todos; entra só como última opção.
+/// As fontes embutidas do egui não têm setas nem os símbolos de teclado do Mac (⌘ ⌥ ⇧ ⌫).
+/// Usa a primeira fonte de símbolos do sistema que existir (Apple Symbols, Segoe UI Symbol ou
+/// DejaVu Sans) como última opção.
 pub fn install_fonts(ctx: &egui::Context) {
-    let Ok(bytes) = std::fs::read("/System/Library/Fonts/Apple Symbols.ttf") else { return };
+    let Some(bytes) = crate::plataforma::symbol_fonts().into_iter().find_map(|p| std::fs::read(p).ok()) else { return };
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("apple-symbols".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+    fonts.font_data.insert("simbolos-do-sistema".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push("apple-symbols".into());
+        fonts.families.entry(family).or_default().push("simbolos-do-sistema".into());
     }
     ctx.set_fonts(fonts);
 }

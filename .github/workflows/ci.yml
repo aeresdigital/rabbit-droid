@@ -1,11 +1,14 @@
 # Rabbit Droid · integração contínua
 #
-# Em todo push na main, pull request ou disparo manual: confere a formatação, roda o clippy
-# e os testes, empacota o app e guarda o pacote como artefato da execução.
-# Numa tag vX.Y.Z: faz o mesmo e publica uma versão no GitHub com o app e o executável.
+# Em todo push na main, pull request ou disparo manual, para macOS, Linux e Windows: confere a
+# formatação, roda o clippy e os testes, empacota o app, testa a linha de comando e a janela e
+# guarda os pacotes como artefatos da execução.
 #
-# O executor do GitHub não tem Hypervisor.framework, então aqui o Android não liga. O CI testa
-# a compilação, os testes unitários, a linha de comando e a abertura da janela.
+# No Linux o executor tem KVM: um Android de verdade liga, é capturado pela linha de comando e
+# aparece na janela do Rabbit Droid. Os executores de macOS e Windows não oferecem virtualização
+# aninhada; neles o CI testa compilação, testes, pacotes, instalador e a abertura da janela.
+#
+# Numa tag vX.Y.Z: faz tudo isso e publica uma versão no GitHub com os pacotes dos três sistemas.
 
 name: CI
 
@@ -25,10 +28,13 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Versão nos nomes dos pacotes: a da tag, ou a do Cargo.toml quando não é tag.
+  VERSAO: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
 jobs:
+  # ---------------------------------------------------------------------------------------------
   macos:
-    name: Compilar, testar e empacotar (macOS arm64)
+    name: macOS (arm64)
     runs-on: macos-15
     timeout-minutes: 45
     outputs:
@@ -65,8 +71,6 @@ jobs:
 
       - name: Empacotar o app
         id: pacote
-        env:
-          VERSAO: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: ./scripts/empacotar-macos.sh
 
       - name: Testar a linha de comando
@@ -84,7 +88,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         env:
-          RDROID_SCRIPT: "sleep 2000; shot ${{ runner.temp }}/janela.png; quit"
+          RDROID_SCRIPT: "sleep 2000; shot ${{ runner.temp }}/janela-macos.png; quit"
         run: '"dist/Rabbit Droid.app/Contents/MacOS/rabbit-droid"'
 
       - name: Guardar o pacote
@@ -94,31 +98,300 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS-macos.txt
           if-no-files-found: error
 
       - name: Guardar a captura da janela
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: captura-da-janela
-          path: ${{ runner.temp }}/janela.png
+          name: captura-macos
+          path: ${{ runner.temp }}/janela-macos.png
           if-no-files-found: ignore
 
+  # ---------------------------------------------------------------------------------------------
+  # Compila dentro de um contêiner Ubuntu 22.04: o pacote herda a glibc dele e roda do 22.04 em diante.
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    outputs:
+      versao: ${{ steps.pacote.outputs.versao }}
+      deb: ${{ steps.pacote.outputs.deb }}
+    steps:
+      - name: Preparar o contêiner
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config binutils file xz-utils desktop-file-utils
+
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Instalar o Rust estável
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Reaproveitar a compilação anterior
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Testes
+        run: cargo test --locked
+
+      - name: Empacotar (.deb e .tar.gz)
+        id: pacote
+        run: ./scripts/empacotar-linux.sh
+
+      - name: Instalar o .deb e testar a linha de comando
+        run: |
+          apt-get install -y --no-install-recommends "./dist/${{ steps.pacote.outputs.deb }}"
+          dpkg -L rabbit-droid
+          rabbit-droid --version
+          rabbit-droid --help > /dev/null
+          rabbit-droid list
+          rabbit-droid doctor || echo "::notice::O doctor apontou pendências (o SDK deste executor não tem imagem de sistema). O teste com Android de verdade roda no job seguinte."
+
+      - name: Conferir o atalho do menu
+        run: desktop-file-validate /usr/share/applications/rabbit-droid.desktop
+
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@v7
+        with:
+          name: rabbit-droid-${{ steps.pacote.outputs.versao }}-linux-x86_64
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/SHA256SUMS-linux.txt
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------------------------
+  # Instala o .deb num Ubuntu 24.04 limpo, liga um Android x86_64 com KVM e abre a janela.
+  linux-android:
+    name: Linux · Android de verdade
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      IMAGEM: "system-images;android-34;default;x86_64"
+      AVD: CI_Pixel
+      RDROID_BOOT_TIMEOUT: "900"
+    steps:
+      - name: Baixar o pacote
+        uses: actions/download-artifact@v8
+        with:
+          name: rabbit-droid-${{ needs.linux.outputs.versao }}-linux-x86_64
+          path: dist
+
+      - name: Instalar o Rabbit Droid e as bibliotecas da janela
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y "./dist/${{ needs.linux.outputs.deb }}" xvfb mesa-vulkan-drivers libgl1-mesa-dri
+          rabbit-droid --version
+
+      - name: Liberar o KVM
+        id: kvm
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::warning::Este executor não tem /dev/kvm. O teste com Android de verdade foi pulado."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Reaproveitar a imagem do Android
+        if: steps.kvm.outputs.ok == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ANDROID_HOME }}/system-images/android-34/default/x86_64
+          key: imagem-android-34-default-x86_64-v1
+
+      - name: Instalar engine, adb e imagem do Android
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          if ! "$sdkmanager" --install emulator platform-tools "$IMAGEM" > "$RUNNER_TEMP/sdkmanager.log" 2>&1; then
+            tail -n 40 "$RUNNER_TEMP/sdkmanager.log"
+            exit 1
+          fi
+          rabbit-droid doctor
+          rabbit-droid images
+
+      - name: Criar o dispositivo
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          rabbit-droid create "$AVD" --image android-34 --ram 2048 --cores 2
+          rabbit-droid list
+
+      - name: Ligar o Android sem janela
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 16
+        run: rabbit-droid start "$AVD" --gpu swiftshader_indirect --no-save
+
+      - name: Usar o Android pela linha de comando
+        if: steps.kvm.outputs.ok == 'true'
+        run: |
+          echo "Android $(rabbit-droid shell "$AVD" getprop ro.build.version.release)"
+          rabbit-droid shell "$AVD" getprop ro.product.cpu.abi
+          rabbit-droid open "$AVD" "https://github.com"
+          sleep 5
+          rabbit-droid shot "$AVD" "$RUNNER_TEMP/android-linux.png"
+          ls -l "$RUNNER_TEMP/android-linux.png"
+
+      - name: Abrir o dispositivo na janela do Rabbit Droid
+        if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 4
+        env:
+          RDROID_SCRIPT: "wait frame; sleep 3000; shot ${{ runner.temp }}/janela-linux.png; quit"
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1200x24" rabbit-droid run "$AVD" --gpu swiftshader_indirect
+          ls -l "$RUNNER_TEMP/janela-linux.png"
+
+      - name: Desligar
+        if: always() && steps.kvm.outputs.ok == 'true'
+        run: rabbit-droid stop --all || true
+
+      - name: Guardar capturas e logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captura-linux
+          path: |
+            ${{ runner.temp }}/*.png
+            ~/.local/state/rabbit-droid/logs/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------------------------
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      versao: ${{ steps.pacote.outputs.versao }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Instalar o Rust estável
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Reaproveitar a compilação anterior
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Testes
+        run: cargo test --locked
+
+      - name: Empacotar (.zip e instalador)
+        id: pacote
+        run: ./scripts/empacotar-windows.ps1
+
+      - name: Testar a linha de comando
+        run: |
+          $exe = Get-ChildItem dist/windows/*/rabbit-droid.exe | Select-Object -First 1
+          & $exe --version
+          & $exe --help | Out-Null
+          & $exe list
+          & $exe doctor
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::notice::O doctor apontou pendências. O executor do GitHub não tem imagem de sistema nem virtualização aninhada."
+          }
+          $global:LASTEXITCODE = 0
+
+      # O mesmo arquivo de recursos leva a versão e o ícone do Patch: se a versão aparece, o ícone foi junto.
+      - name: Conferir a versão embutida nos executáveis
+        run: |
+          foreach ($exe in Get-ChildItem dist/windows/*/*.exe) {
+            $v = $exe.VersionInfo
+            Write-Output ("{0}: {1} {2} ({3})" -f $exe.Name, $v.ProductName, $v.ProductVersion, $v.CompanyName)
+            if ($v.ProductName -ne 'Rabbit Droid') { throw "$($exe.Name) sem informações de versão" }
+          }
+
+      - name: Instalar e desinstalar pelo instalador
+        run: |
+          $instalador = "dist/${{ steps.pacote.outputs.instalador }}"
+          Start-Process -Wait -FilePath $instalador -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath'
+          $pasta = Join-Path $env:LOCALAPPDATA 'Programs\Rabbit Droid'
+          Get-ChildItem $pasta
+          & (Join-Path $pasta 'rabbit-droid.exe') --version
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($path -notlike "*$pasta*") { throw 'o instalador não colocou o Rabbit Droid no PATH' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rabbit Droid.lnk")) { throw 'sem atalho no menu Iniciar' }
+          Start-Process -Wait -FilePath (Join-Path $pasta 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          # O desinstalador continua numa cópia de si mesmo na pasta temporária: espera ele terminar.
+          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $pasta 'rabbit-droid.exe')); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path (Join-Path $pasta 'rabbit-droid.exe')) { throw 'a desinstalação deixou o executável para trás' }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($path -like "*$pasta*") { throw 'a desinstalação não tirou o Rabbit Droid do PATH' }
+          Write-Output 'Instalar e desinstalar: ok'
+
+      # Sem GPU, o Windows oferece o renderizador por software WARP pelo DirectX 12.
+      - name: Abrir a janela e capturar a tela
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          RDROID_SCRIPT: "sleep 3000; shot ${{ runner.temp }}/janela-windows.png; quit"
+        run: |
+          $exe = Get-ChildItem dist/windows/*/rabbit-droid.exe | Select-Object -First 1
+          & $exe
+          Get-Item "$env:RUNNER_TEMP/janela-windows.png"
+
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@v7
+        with:
+          name: rabbit-droid-${{ steps.pacote.outputs.versao }}-windows-x64
+          path: |
+            dist/*.zip
+            dist/*-instalador.exe
+            dist/SHA256SUMS-windows.txt
+          if-no-files-found: error
+
+      - name: Guardar a captura da janela
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captura-windows
+          path: ${{ runner.temp }}/janela-windows.png
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------------------------
   publicar:
     name: Publicar a versão
     if: github.ref_type == 'tag'
-    needs: macos
+    needs: [macos, linux, linux-android, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Baixar o pacote
+      - name: Baixar os pacotes dos três sistemas
         uses: actions/download-artifact@v8
         with:
-          name: rabbit-droid-${{ needs.macos.outputs.versao }}-macos-arm64
+          pattern: rabbit-droid-*
+          merge-multiple: true
           path: dist
+
+      - name: Juntar as somas de verificação
+        run: |
+          cd dist
+          rm -f SHA256SUMS-*.txt
+          sha256sum * | tee SHA256SUMS.txt
 
       - name: Criar a versão no GitHub
         env:
@@ -126,18 +399,31 @@ jobs:
           VERSAO: ${{ needs.macos.outputs.versao }}
         run: |
           cat > notas.md <<NOTAS
-          ## Instalar
+          ## Baixar
 
-          1. Baixe \`RabbitDroid-$VERSAO-macos-arm64.zip\`, abra o arquivo e arraste o **Rabbit Droid** para Aplicativos.
-          2. Na primeira abertura, o macOS bloqueia o app porque ele não é notarizado pela Apple. Abra **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**. Pelo terminal, o mesmo efeito:
+          | Sistema | Arquivo | Como instalar |
+          |---|---|---|
+          | macOS (Apple Silicon) | \`RabbitDroid-$VERSAO-macos-arm64.zip\` | Abra o zip e arraste o **Rabbit Droid** para Aplicativos |
+          | Ubuntu / Debian | \`rabbit-droid_${VERSAO/-/\~}_amd64.deb\` | \`sudo apt install ./rabbit-droid_*.deb\` |
+          | Outras distribuições Linux | \`rabbit-droid-$VERSAO-linux-x86_64.tar.gz\` | Extraia e rode \`./instalar.sh\` |
+          | Windows 10 e 11 | \`RabbitDroid-$VERSAO-windows-x64-instalador.exe\` | Dois cliques; não pede administrador |
+          | Windows, sem instalar | \`RabbitDroid-$VERSAO-windows-x64.zip\` | Extraia e abra \`RabbitDroid.exe\` |
+          | Só a linha de comando no Mac | \`rabbit-droid-$VERSAO-macos-arm64.tar.gz\` | Extraia e coloque no PATH |
 
-             \`\`\`bash
-             xattr -dr com.apple.quarantine "/Applications/Rabbit Droid.app"
-             \`\`\`
+          Todos os sistemas precisam do Android SDK com o pacote **Android Emulator** e uma imagem de sistema
+          (arm64 no Mac, x86_64 no Linux e no Windows). Confira com \`rabbit-droid doctor\`.
 
-          Para usar só no terminal, baixe \`rabbit-droid-$VERSAO-macos-arm64.tar.gz\`, extraia e coloque o \`rabbit-droid\` numa pasta do PATH.
+          **macOS:** na primeira abertura o macOS bloqueia o app porque ele não é notarizado. Abra
+          **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**, ou rode
+          \`xattr -dr com.apple.quarantine "/Applications/Rabbit Droid.app"\`.
 
-          Requisitos: Mac com Apple Silicon e Android SDK com o pacote Android Emulator. Confira com \`rabbit-droid doctor\`.
+          **Linux:** o seu usuário precisa de acesso ao KVM: \`sudo usermod -aG kvm "\$USER"\` e entre de novo na sessão.
+
+          **Windows:** o instalador ainda não é assinado. Se o SmartScreen avisar, clique em
+          **Mais informações › Executar assim mesmo**. Ative a **Plataforma do Hipervisor do Windows**
+          para o Android rodar acelerado.
+
+          Confira os downloads com \`SHA256SUMS.txt\`.
           NOTAS
 
           extras=()

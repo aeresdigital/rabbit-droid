@@ -1,0 +1,33 @@
+RABBIT DROID para Windows · Rabbit Squad
+========================================
+
+Simulador Android leve: abre os dispositivos do Android SDK numa janela nativa,
+sem a interface pesada do Android Emulator.
+
+O QUE TEM AQUI
+  RabbitDroid.exe     abre a janela (use este no dia a dia; não abre console)
+  rabbit-droid.exe    linha de comando: rabbit-droid help
+
+ANTES DE ABRIR
+  1. Android SDK com emulator, platform-tools e uma imagem x86_64
+     (Android Studio > More Actions > SDK Manager). O Rabbit Droid procura em
+     %LOCALAPPDATA%\Android\Sdk ou na variável ANDROID_HOME.
+  2. Aceleração de hardware ligada: "Plataforma do Hipervisor do Windows" em
+     Ativar ou desativar recursos do Windows (ou o Android Emulator Hypervisor Driver,
+     instalado pelo SDK Manager).
+  3. Confira tudo no PowerShell:  .\rabbit-droid.exe doctor
+
+USO
+  Dê dois cliques em RabbitDroid.exe, ou no PowerShell:
+    .\rabbit-droid.exe create Pixel     cria um dispositivo com a imagem mais nova instalada
+    .\rabbit-droid.exe run Pixel        abre o dispositivo numa janela
+
+  Atalhos na janela do dispositivo usam Ctrl: Ctrl+Shift+H início, Ctrl+Backspace
+  voltar, Ctrl+S captura de tela, Ctrl+←/→ girar.
+
+SMARTSCREEN
+  O executável ainda não é assinado. Se aparecer "O Windows protegeu o computador",
+  clique em "Mais informações" e depois em "Executar assim mesmo".
+
+SEM GPU (máquina virtual, área de trabalho remota)
+  .\rabbit-droid.exe run Pixel --gpu swiftshader_indirect

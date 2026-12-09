@@ -378,12 +378,7 @@ fn evdev_key(code: i32, down: bool) -> proto::InputEvent {
 }
 
 pub fn timestamp() -> String {
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        format!("{:04}-{:02}-{:02} {:02}.{:02}.{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
-    }
+    crate::plataforma::local_timestamp()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -428,7 +423,7 @@ async fn run(
             let (sdk2, avd2, opts2) = (sdk.clone(), avd.clone(), opts.clone());
             let r = tokio::task::spawn_blocking(move || -> Result<Running> {
                 let pid = engine::launch(&sdk2, &avd2, &opts2)?;
-                engine::wait_discovery(pid, Duration::from_secs(30))
+                engine::wait_discovery(pid, &avd2, Duration::from_secs(30))
             })
             .await
             .map_err(|e| Error(e.to_string()))?
@@ -864,7 +859,7 @@ async fn screenshot(ch: &Channel, shared: &Shared, name: &str) -> Result<PathBuf
     if w == 0 || h == 0 || img.image.len() < (w * h * 4) as usize {
         return Err("o engine devolveu uma imagem vazia".into());
     }
-    let dir = home_dir().join("Desktop");
+    let dir = crate::plataforma::desktop_dir();
     let path = dir.join(format!("{} {}.png", name, timestamp()));
     let data = img.image.clone();
     let p2 = path.clone();

@@ -32,12 +32,10 @@ pub async fn ensure_server(sdk: &Sdk) -> Result<()> {
         bail!("adb não encontrado em {}", adb.display());
     }
     let status = tokio::task::spawn_blocking(move || {
-        std::process::Command::new(adb)
-            .arg("start-server")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
+        let mut cmd = std::process::Command::new(adb);
+        cmd.arg("start-server").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        crate::plataforma::no_console(&mut cmd);
+        cmd.status()
     })
     .await
     .map_err(|e| Error(e.to_string()))?

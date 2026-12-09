@@ -1,6 +1,7 @@
 //! Janela do dispositivo: tela ao vivo, entrada (toque, teclado, gestos) e barra de botões.
 
 use super::icons::{Icon, icon_button};
+use super::kbd;
 use super::theme;
 use super::tools::{self, Tools};
 use super::video::Video;
@@ -473,15 +474,25 @@ impl DeviceView {
                         self.shift = m.shift;
                         self.session.key_updown("Shift", m.shift);
                     }
-                    if m.ctrl != self.ctrl {
+                    // No macOS o Ctrl vai para o Android; no Linux e no Windows ele é a tecla dos atalhos.
+                    if cfg!(target_os = "macos") && m.ctrl != self.ctrl {
                         self.ctrl = m.ctrl;
                         self.session.key_updown("Control", m.ctrl);
                     }
                 }
                 Event::Key { key, pressed, repeat, modifiers, .. } => {
-                    if modifiers.mac_cmd || modifiers.command && !modifiers.ctrl {
-                        if pressed && !repeat {
-                            self.shortcut(ctx, key, modifiers.shift, action);
+                    let atalho = if cfg!(target_os = "macos") {
+                        modifiers.mac_cmd || modifiers.command && !modifiers.ctrl
+                    } else {
+                        // Ctrl+Alt é o AltGr do Windows (caracteres de teclados internacionais), não atalho.
+                        (modifiers.ctrl || modifiers.command) && !modifiers.alt
+                    };
+                    if atalho {
+                        if pressed && !repeat && !self.shortcut(ctx, key, modifiers.shift, action) && !cfg!(target_os = "macos") {
+                            // Ctrl + letra sem atalho no Rabbit Droid vai para o Android (Ctrl+F para buscar, por exemplo).
+                            if let Some(code) = evdev_letter(key) {
+                                self.session.ctrl_combo(code);
+                            }
                         }
                         continue;
                     }
@@ -494,7 +505,8 @@ impl DeviceView {
         }
     }
 
-    fn shortcut(&mut self, ctx: &egui::Context, key: Key, shift: bool, action: &mut Option<Action>) {
+    /// Executa o atalho de teclado. Devolve `false` se a tecla não tem atalho.
+    fn shortcut(&mut self, ctx: &egui::Context, key: Key, shift: bool, action: &mut Option<Action>) -> bool {
         match key {
             Key::ArrowLeft => self.session.send(Cmd::Rotate(1)),
             Key::ArrowRight => self.session.send(Cmd::Rotate(-1)),
@@ -513,8 +525,9 @@ impl DeviceView {
             Key::L => self.toggle_logcat(ctx),
             Key::T => self.toggle_tools(ctx),
             Key::D => *action = Some(Action::Home),
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     // ---- Barra de botões -------------------------------------------------------------------
@@ -544,38 +557,46 @@ impl DeviceView {
             ui.add_space(3.0);
         };
         ui.vertical_centered(|ui| {
-            self.hold_button(ui, Icon::Power, "Energia (⌘P) — segure para o menu de energia", "Power");
-            self.hold_button(ui, Icon::VolUp, "Aumentar volume (⌘↑)", "AudioVolumeUp");
-            self.hold_button(ui, Icon::VolDown, "Diminuir volume (⌘↓)", "AudioVolumeDown");
+            self.hold_button(ui, Icon::Power, &kbd("Energia (⌘P) — segure para o menu de energia"), "Power");
+            self.hold_button(ui, Icon::VolUp, &kbd("Aumentar volume (⌘↑)"), "AudioVolumeUp");
+            self.hold_button(ui, Icon::VolDown, &kbd("Diminuir volume (⌘↓)"), "AudioVolumeDown");
             sep(ui);
-            if icon_button(ui, Icon::RotateLeft, "Girar para a esquerda (⌘←)", BTN, false).clicked() {
+            if icon_button(ui, Icon::RotateLeft, &kbd("Girar para a esquerda (⌘←)"), BTN, false).clicked() {
                 self.session.send(Cmd::Rotate(1));
             }
-            if icon_button(ui, Icon::RotateRight, "Girar para a direita (⌘→)", BTN, false).clicked() {
+            if icon_button(ui, Icon::RotateRight, &kbd("Girar para a direita (⌘→)"), BTN, false).clicked() {
                 self.session.send(Cmd::Rotate(-1));
             }
             sep(ui);
-            if icon_button(ui, Icon::Back, "Voltar (⌘⌫ ou botão direito)", BTN, false).clicked() {
+            if icon_button(ui, Icon::Back, &kbd("Voltar (⌘⌫ ou botão direito)"), BTN, false).clicked() {
                 self.session.key("GoBack");
             }
-            if icon_button(ui, Icon::Home, "Início (⌘⇧H)", BTN, false).clicked() {
+            if icon_button(ui, Icon::Home, &kbd("Início (⌘⇧H)"), BTN, false).clicked() {
                 self.session.key("GoHome");
             }
-            if icon_button(ui, Icon::Overview, "Apps recentes (⌘O)", BTN, false).clicked() {
+            if icon_button(ui, Icon::Overview, &kbd("Apps recentes (⌘O)"), BTN, false).clicked() {
                 self.session.key("AppSwitch");
             }
             sep(ui);
-            if icon_button(ui, Icon::Camera, "Capturar tela (⌘S) — salva na Mesa e copia", BTN, false).clicked() {
+            if icon_button(
+                ui,
+                Icon::Camera,
+                &kbd(&format!("Capturar tela (⌘S) — salva na {} e copia", crate::plataforma::NOME_MESA)),
+                BTN,
+                false,
+            )
+            .clicked()
+            {
                 self.session.send(Cmd::Screenshot);
             }
-            if icon_button(ui, Icon::Install, "Instalar APK (⌘I) — ou arraste o arquivo para a janela", BTN, false).clicked() {
+            if icon_button(ui, Icon::Install, &kbd("Instalar APK (⌘I) — ou arraste o arquivo para a janela"), BTN, false).clicked() {
                 self.pick_apk();
             }
             sep(ui);
-            if icon_button(ui, Icon::Tools, "Ferramentas (⌘T)", BTN, self.show_tools).clicked() {
+            if icon_button(ui, Icon::Tools, &kbd("Ferramentas (⌘T)"), BTN, self.show_tools).clicked() {
                 self.toggle_tools(&ctx);
             }
-            if icon_button(ui, Icon::Terminal, "Logcat (⌘L)", BTN, self.show_logcat).clicked() {
+            if icon_button(ui, Icon::Terminal, &kbd("Logcat (⌘L)"), BTN, self.show_logcat).clicked() {
                 self.toggle_logcat(&ctx);
             }
 
@@ -583,11 +604,11 @@ impl DeviceView {
                 let more = icon_button(ui, Icon::More, "Mais", BTN, false);
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(240.0);
-                    if ui.button("Menu de desenvolvedor do app (⌘M)").clicked() {
+                    if ui.button(kbd("Menu de desenvolvedor do app (⌘M)")).clicked() {
                         self.session.evdev_press(139);
                         ui.close();
                     }
-                    if ui.button("Recarregar React Native (⌘R)").clicked() {
+                    if ui.button(kbd("Recarregar React Native (⌘R)")).clicked() {
                         self.session.text("rr");
                         ui.close();
                     }
@@ -609,7 +630,7 @@ impl DeviceView {
                         ui.close();
                     }
                     if ui.button("Abrir log do engine").clicked() {
-                        let _ = std::process::Command::new("/usr/bin/open").arg(engine::log_path(&self.session.avd)).spawn();
+                        crate::plataforma::open_path(&engine::log_path(&self.session.avd));
                         ui.close();
                     }
                     ui.separator();
@@ -619,7 +640,7 @@ impl DeviceView {
                         ui.close();
                     }
                 });
-                if icon_button(ui, Icon::Grid, "Lista de dispositivos (⌘D) — este continua rodando", BTN, false).clicked() {
+                if icon_button(ui, Icon::Grid, &kbd("Lista de dispositivos (⌘D) — este continua rodando"), BTN, false).clicked() {
                     *action = Some(Action::Home);
                 }
             });
@@ -794,6 +815,39 @@ impl DeviceView {
 }
 
 /// Teclas sem caractere, pelo nome W3C que o engine entende.
+/// Código evdev (teclado Linux do Android) de uma letra, para combinações com Ctrl.
+fn evdev_letter(key: Key) -> Option<i32> {
+    const LETRAS: [(Key, i32); 26] = [
+        (Key::Q, 16),
+        (Key::W, 17),
+        (Key::E, 18),
+        (Key::R, 19),
+        (Key::T, 20),
+        (Key::Y, 21),
+        (Key::U, 22),
+        (Key::I, 23),
+        (Key::O, 24),
+        (Key::P, 25),
+        (Key::A, 30),
+        (Key::S, 31),
+        (Key::D, 32),
+        (Key::F, 33),
+        (Key::G, 34),
+        (Key::H, 35),
+        (Key::J, 36),
+        (Key::K, 37),
+        (Key::L, 38),
+        (Key::Z, 44),
+        (Key::X, 45),
+        (Key::C, 46),
+        (Key::V, 47),
+        (Key::B, 48),
+        (Key::N, 49),
+        (Key::M, 50),
+    ];
+    LETRAS.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
 fn special_key(key: Key) -> Option<&'static str> {
     Some(match key {
         Key::Enter => "Enter",

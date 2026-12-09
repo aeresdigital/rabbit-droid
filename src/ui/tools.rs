@@ -222,10 +222,14 @@ pub fn drawer(ui: &mut egui::Ui, t: &mut Tools, s: &Session) {
                     });
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Menu dev").on_hover_text("Tecla Menu: abre o menu de desenvolvedor do React Native (⌘M)").clicked() {
+                    if ui
+                        .button("Menu dev")
+                        .on_hover_text(super::kbd("Tecla Menu: abre o menu de desenvolvedor do React Native (⌘M)"))
+                        .clicked()
+                    {
                         s.evdev_press(139);
                     }
-                    if ui.button("Recarregar").on_hover_text("Envia R R: recarrega o bundle do React Native (⌘R)").clicked() {
+                    if ui.button("Recarregar").on_hover_text(super::kbd("Envia R R: recarrega o bundle do React Native (⌘R)")).clicked() {
                         s.text("rr");
                     }
                 });

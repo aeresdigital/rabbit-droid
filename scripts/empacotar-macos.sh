@@ -5,7 +5,7 @@
 #   Rabbit Droid.app                               o app, com ícone do Patch
 #   RabbitDroid-<versão>-macos-arm64.zip           o app compactado, para baixar e abrir
 #   rabbit-droid-<versão>-macos-arm64.tar.gz       só o executável, para usar no terminal
-#   SHA256SUMS.txt                                 somas de verificação dos dois arquivos
+#   SHA256SUMS-macos.txt                           somas de verificação dos dois arquivos
 #
 # Variáveis opcionais:
 #   VERSAO          versão no nome dos arquivos e no Info.plist (padrão: a do Cargo.toml)
@@ -48,7 +48,7 @@ if [[ "$arquiteturas" != *arm64* ]]; then
 fi
 
 passo "Montando $app"
-rm -rf "$app" "$dist/$nome_zip" "$dist/$nome_tar" "$dist/SHA256SUMS.txt"
+rm -rf "$app" "$dist/$nome_zip" "$dist/$nome_tar" "$dist/SHA256SUMS-macos.txt"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/rabbit-droid"
 
@@ -117,7 +117,7 @@ pasta_tar="$(mktemp -d)"
 cp "$bin" "$pasta_tar/rabbit-droid"
 tar -C "$pasta_tar" -czf "$dist/$nome_tar" rabbit-droid
 rm -rf "$pasta_tar"
-(cd "$dist" && shasum -a 256 "$nome_zip" "$nome_tar" > SHA256SUMS.txt)
+(cd "$dist" && shasum -a 256 "$nome_zip" "$nome_tar" > SHA256SUMS-macos.txt)
 
 passo "Pronto"
 "$app/Contents/MacOS/rabbit-droid" --version

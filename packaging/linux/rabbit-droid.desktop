@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Rabbit Droid
+GenericName=Simulador Android
+GenericName[en]=Android Emulator
+Comment=Simulador Android leve da Rabbit Squad
+Comment[en]=Lightweight Android emulator by Rabbit Squad
+Exec=rabbit-droid
+Icon=rabbit-droid
+Terminal=false
+Categories=Development;
+Keywords=android;emulator;avd;simulador;emulador;
+StartupNotify=true
+StartupWMClass=rabbit-droid

@@ -254,8 +254,8 @@ impl Home {
                             }));
                             ui.close();
                         }
-                        if ui.button("Mostrar no Finder").clicked() {
-                            let _ = std::process::Command::new("/usr/bin/open").arg(&a.dir).spawn();
+                        if ui.button(format!("Mostrar no {}", crate::plataforma::GERENCIADOR_ARQUIVOS)).clicked() {
+                            crate::plataforma::open_path(&a.dir);
                             ui.close();
                         }
                         ui.separator();

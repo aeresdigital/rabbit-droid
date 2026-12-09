@@ -244,9 +244,20 @@ pub fn delete(avd: &Avd) -> Result<()> {
     Ok(())
 }
 
+/// Bytes realmente ocupados no disco (os discos do AVD são esparsos no macOS e no Linux).
+#[cfg(unix)]
+fn allocated(md: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    md.blocks() * 512
+}
+
+#[cfg(not(unix))]
+fn allocated(md: &fs::Metadata) -> u64 {
+    md.len()
+}
+
 /// Tamanho em disco da pasta do AVD (blocos realmente alocados), em bytes.
 pub fn disk_usage(dir: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
     let mut total = 0u64;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -256,7 +267,7 @@ pub fn disk_usage(dir: &Path) -> u64 {
             if md.is_dir() {
                 stack.push(e.path());
             } else {
-                total += md.blocks() * 512;
+                total += allocated(&md);
             }
         }
     }

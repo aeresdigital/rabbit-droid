@@ -79,9 +79,14 @@ fn parse_key(spec: &str) -> Option<(Key, Modifiers)> {
     let name = parts.pop()?;
     for p in parts {
         match p.to_ascii_lowercase().as_str() {
+            // "cmd" é a tecla dos atalhos: ⌘ no macOS, Ctrl no Linux e no Windows.
             "cmd" | "command" => {
-                m.mac_cmd = true;
                 m.command = true;
+                if cfg!(target_os = "macos") {
+                    m.mac_cmd = true;
+                } else {
+                    m.ctrl = true;
+                }
             }
             "shift" => m.shift = true,
             "ctrl" => m.ctrl = true,
@@ -320,7 +325,7 @@ mod tests {
         assert!(matches!(s[0], Step::WaitReady));
         assert!(matches!(s[1], Step::Tap(x, y) if x == 0.5 && y == 0.25));
         assert!(matches!(s[2], Step::Swipe(_, _, _, _, d) if d == Duration::from_millis(300)));
-        assert!(matches!(s[3], Step::Key(Key::ArrowLeft, m) if m.command && m.mac_cmd && !m.shift));
+        assert!(matches!(s[3], Step::Key(Key::ArrowLeft, m) if m.command && !m.shift));
         assert!(matches!(&s[4], Step::Shot(p) if p == "/tmp/a.png"));
         assert!(matches!(s[5], Step::Quit));
     }

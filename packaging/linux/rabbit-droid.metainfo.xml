@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>rabbit-droid</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Rabbit Droid</name>
+  <summary>Simulador Android leve da Rabbit Squad</summary>
+  <description>
+    <p>Rabbit Droid abre dispositivos Android numa janela nativa leve, usando o engine do Android
+    Emulator sem a interface dele. Usa o Android SDK já instalado e a aceleração KVM.</p>
+  </description>
+  <launchable type="desktop-id">rabbit-droid.desktop</launchable>
+  <url type="homepage">https://github.com/aeresdigital/rabbit-droid</url>
+  <developer id="rabbitsquad"><name>Rabbit Squad</name></developer>
+  <categories><category>Development</category></categories>
+  <releases><release version="@VERSAO@" date="@DATA@"/></releases>
+</component>

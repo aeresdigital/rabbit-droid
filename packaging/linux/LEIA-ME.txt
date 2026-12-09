@@ -1,0 +1,34 @@
+RABBIT DROID para Linux · Rabbit Squad
+======================================
+
+Simulador Android leve: abre os dispositivos do Android SDK numa janela nativa,
+sem a interface pesada do Android Emulator.
+
+INSTALAR
+  ./instalar.sh                  só para você (em ~/.local, sem senha)
+  sudo ./instalar.sh --sistema   para todos os usuários (em /usr/local)
+
+  No Ubuntu/Debian prefira o pacote .deb:  sudo apt install ./rabbit-droid_*.deb
+
+ANTES DE ABRIR
+  1. Android SDK com emulator, platform-tools e uma imagem x86_64
+     (Android Studio > SDK Manager, ou sdkmanager na linha de comando).
+  2. KVM liberado para o seu usuário:
+       sudo usermod -aG kvm "$USER"     (depois saia e entre na sessão)
+  3. Confira tudo com:  rabbit-droid doctor
+
+USO
+  rabbit-droid                    janela com a lista de dispositivos
+  rabbit-droid create Pixel       cria um dispositivo com a imagem mais nova instalada
+  rabbit-droid run Pixel          abre o dispositivo numa janela
+  rabbit-droid help               todos os comandos
+
+  Atalhos na janela do dispositivo usam Ctrl: Ctrl+Shift+H início, Ctrl+Backspace
+  voltar, Ctrl+S captura de tela, Ctrl+←/→ girar.
+
+SEM GPU (máquina virtual, servidor, WSL)
+  rabbit-droid run Pixel --gpu swiftshader_indirect
+
+DESINSTALAR
+  ./desinstalar.sh   (ou sudo apt remove rabbit-droid)
+  Seus dispositivos em ~/.android/avd não são apagados.

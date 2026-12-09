@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::ini::Ini;
+use crate::plataforma::{self, EXE};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -27,11 +28,14 @@ impl SystemImage {
     pub fn label(&self) -> String {
         format!("Android API {} · {} · {}", self.api, self.tag_display, self.abi)
     }
+
+    /// O engine roda esta imagem neste computador? (arm64 no Apple Silicon, x86_64 em PCs Intel/AMD)
+    pub fn compatible(&self) -> bool {
+        plataforma::host_abis().contains(&self.abi.as_str())
+    }
 }
 
-pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
-}
+pub use crate::plataforma::home_dir;
 
 impl Sdk {
     pub fn locate() -> Result<Sdk> {
@@ -43,11 +47,9 @@ impl Sdk {
                 candidates.push(PathBuf::from(v));
             }
         }
-        candidates.push(home_dir().join("Library/Android/sdk"));
-        candidates.push(PathBuf::from("/opt/homebrew/share/android-commandlinetools"));
-        candidates.push(PathBuf::from("/usr/local/share/android-commandlinetools"));
+        candidates.extend(plataforma::sdk_candidates());
         for c in candidates {
-            if c.join("emulator/emulator").is_file() {
+            if c.join("emulator").join(format!("emulator{EXE}")).is_file() {
                 return Ok(Sdk { root: c });
             }
         }
@@ -59,11 +61,21 @@ impl Sdk {
     }
 
     pub fn emulator_bin(&self) -> PathBuf {
-        self.root.join("emulator/emulator")
+        self.root.join("emulator").join(format!("emulator{EXE}"))
     }
 
     pub fn adb_bin(&self) -> PathBuf {
-        self.root.join("platform-tools/adb")
+        self.root.join("platform-tools").join(format!("adb{EXE}"))
+    }
+
+    /// Binário do engine que roda sem janela, quando o SDK traz um separado.
+    pub fn headless_engine(&self) -> Option<PathBuf> {
+        let dir = self.root.join("emulator/qemu").join(plataforma::qemu_dir());
+        let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+        [format!("qemu-system-{arch}-headless{EXE}"), format!("qemu-system-{arch}{EXE}")]
+            .into_iter()
+            .map(|n| dir.join(n))
+            .find(|p| p.is_file())
     }
 
     pub fn engine_version(&self) -> Option<String> {
@@ -102,7 +114,10 @@ impl Sdk {
             }
         }
         // Mais novas primeiro.
-        out.sort_by(|a, b| api_key(&b.api).partial_cmp(&api_key(&a.api)).unwrap_or(std::cmp::Ordering::Equal));
+        // Primeiro as que rodam neste computador; dentro de cada grupo, da API mais nova para a mais antiga.
+        out.sort_by(|a, b| {
+            b.compatible().cmp(&a.compatible()).then(api_key(&b.api).partial_cmp(&api_key(&a.api)).unwrap_or(std::cmp::Ordering::Equal))
+        });
         out
     }
 }

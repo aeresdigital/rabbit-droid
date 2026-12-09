@@ -1,9 +1,25 @@
 [package]
 name = "rabbit-droid"
-description = "Rabbit Droid: simulador Android leve para macOS, da Rabbit Squad"
+description = "Rabbit Droid: simulador Android leve para macOS, Linux e Windows, da Rabbit Squad"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
+build = "build.rs"
+default-run = "rabbit-droid"
+
+[lib]
+name = "rabbit_droid"
+path = "src/lib.rs"
+
+# Linha de comando e janela. É o executável usado no macOS e no Linux.
+[[bin]]
+name = "rabbit-droid"
+path = "src/main.rs"
+
+# Só a janela, sem console. No Windows é o atalho do menu Iniciar; nos outros sistemas só avisa.
+[[bin]]
+name = "RabbitDroid"
+path = "src/bin/janela.rs"
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "fs"] }
@@ -15,9 +31,31 @@ png = "0.18"
 libc = "0.2"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "clipboard", "default_fonts"] }
 rfd = { version = "0.18", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 # Já fazem parte da árvore (via winit); usados para pedir ao macOS que não "cochile" o app.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Janela em X11 e Wayland; seletor de arquivos pelo portal do desktop (GNOME, KDE...).
+eframe = { version = "0.38", default-features = false, features = ["x11", "wayland"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+# Mesma versão que o winit e o tokio já usam.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Ícone e informações de versão dentro dos .exe.
+embed-resource = "3"
 
 [profile.release]
 opt-level = 3

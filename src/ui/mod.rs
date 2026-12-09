@@ -98,6 +98,14 @@ enum Screen {
     Fatal(String),
 }
 
+/// Texto de um atalho no padrão do sistema: "⌘⇧H" no macOS, "Ctrl+Shift+H" no Linux e no Windows.
+pub fn kbd(s: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return s.to_string();
+    }
+    s.replace('⌘', "Ctrl+").replace('⇧', "Shift+").replace('⌥', "Alt+").replace('⌫', "Backspace")
+}
+
 pub struct App {
     rt: tokio::runtime::Runtime,
     sdk: Option<Sdk>,
@@ -142,6 +150,8 @@ pub fn run(initial: Option<(Avd, LaunchOptions)>) -> Result<()> {
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
+            // No Linux liga a janela ao atalho rabbit-droid.desktop (ícone certo na barra do GNOME/KDE).
+            .with_app_id("rabbit-droid")
             .with_inner_size(size)
             .with_min_inner_size(vec2(260.0, 300.0))
             .with_drag_and_drop(true),
@@ -375,5 +385,21 @@ impl eframe::App for App {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         theme::BG.to_normalized_gamma_f32()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kbd;
+
+    #[test]
+    fn atalhos_no_padrao_do_sistema() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(kbd("Início (⌘⇧H)"), "Início (⌘⇧H)");
+        } else {
+            assert_eq!(kbd("Início (⌘⇧H)"), "Início (Ctrl+Shift+H)");
+            assert_eq!(kbd("Voltar (⌘⌫ ou botão direito)"), "Voltar (Ctrl+Backspace ou botão direito)");
+            assert_eq!(kbd("Aumentar volume (⌘↑)"), "Aumentar volume (Ctrl+↑)");
+        }
     }
 }

@@ -6,13 +6,14 @@ use crate::bail;
 use crate::engine::{self, LaunchOptions, Running};
 use crate::error::{Ctx, Result};
 use crate::grpc::{Channel, proto};
+use crate::plataforma;
 use crate::sdk::Sdk;
 use crate::shm::Shm;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub const HELP: &str = "\
-Rabbit Droid — simulador Android leve para macOS · Rabbit Squad
+Rabbit Droid — simulador Android leve para macOS, Linux e Windows · Rabbit Squad
 
 USO
   rabbit-droid                         abre a janela com a lista de dispositivos
@@ -37,6 +38,7 @@ OPÇÕES DE run/start
   --camera      liga as câmeras emuladas
   --ram <MB>    memória do dispositivo        --cores <N>   núcleos de CPU
   --no-save     não salva snapshot ao desligar
+  --gpu <modo>  GPU do engine: host, auto, swiftshader_indirect (sem GPU) ou angle_indirect
 ";
 
 pub fn rt() -> tokio::runtime::Runtime {
@@ -70,6 +72,14 @@ pub fn parse_launch_opts(avd: &Avd, args: &[String]) -> Result<LaunchOptions> {
             "--cores" => {
                 i += 1;
                 o.cores = Some(args.get(i).ok_or("--cores precisa de um valor")?.parse()?);
+            }
+            "--gpu" => {
+                i += 1;
+                let modo = args.get(i).ok_or("--gpu precisa de um valor")?;
+                if modo.is_empty() || modo.contains(char::is_whitespace) {
+                    bail!("modo de GPU inválido: \"{modo}\"");
+                }
+                o.gpu = Some(modo.clone());
             }
             other => bail!("opção desconhecida: {other}"),
         }
@@ -137,9 +147,7 @@ fn human_bytes(b: u64) -> String {
 
 /// Memória residente (RSS) de um processo, em bytes.
 pub fn rss_bytes(pid: i32) -> Option<u64> {
-    let out = std::process::Command::new("/bin/ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok()?;
-    let kb: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-    Some(kb * 1024)
+    crate::procstat::sample(pid).map(|s| s.footprint)
 }
 
 /// `rabbit-droid run [<avd>] [opções]`: abre a janela, direto no dispositivo quando um nome é dado.
@@ -204,7 +212,8 @@ fn list() -> Result<()> {
 fn images() -> Result<()> {
     let sdk = Sdk::locate()?;
     for i in sdk.system_images() {
-        println!("{:<70} {}", i.rel_path, i.label());
+        let aviso = if i.compatible() { "" } else { "  (não roda neste computador)" };
+        println!("{:<70} {}{aviso}", i.rel_path, i.label());
     }
     Ok(())
 }
@@ -213,14 +222,18 @@ fn doctor() -> Result<()> {
     let sdk = Sdk::locate()?;
     println!("SDK            {}", sdk.root.display());
     println!("Engine         {}", sdk.engine_version().unwrap_or_else(|| "?".into()));
-    let headless = sdk.root.join("emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless");
-    println!("Headless       {}", if headless.is_file() { "ok" } else { "binário headless não encontrado" });
+    println!("Sistema        {} · {}", plataforma::SISTEMA, std::env::consts::ARCH);
+    match sdk.headless_engine() {
+        Some(p) => println!("Engine (bin)   {}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        None => println!("Engine (bin)   não encontrado em emulator/qemu/{}", plataforma::qemu_dir()),
+    }
     println!("adb            {}", if sdk.adb_bin().is_file() { "ok" } else { "não encontrado (instale platform-tools)" });
-    println!("Imagens        {}", sdk.system_images().len());
+    let imagens = sdk.system_images();
+    let compat = imagens.iter().filter(|i| i.compatible()).count();
+    println!("Imagens        {} ({} compatíveis com {})", imagens.len(), compat, plataforma::host_abis().join("/"));
     println!("Dispositivos   {}", avd::list().len());
-    let hv = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "kern.hv_support"]).output();
-    let hv_ok = hv.map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1").unwrap_or(false);
-    println!("Hypervisor     {}", if hv_ok { "disponível (Hypervisor.framework)" } else { "INDISPONÍVEL" });
+    let (hv_ok, hv) = plataforma::accel_check(&sdk.emulator_bin());
+    println!("Aceleração     {}{}", if hv_ok { "" } else { "INDISPONÍVEL: " }, hv);
     let server = rt().block_on(async { adb::host_query("host:version").await });
     println!("Servidor adb   {}", if server.is_ok() { "rodando" } else { "parado (será iniciado quando preciso)" });
     Ok(())
@@ -232,7 +245,9 @@ fn start(args: &[String]) -> Result<()> {
     let opts = parse_launch_opts(&avd, &args[1..])?;
     let t0 = Instant::now();
     let pid = engine::launch(&sdk, &avd, &opts)?;
-    let r = engine::wait_discovery(pid, Duration::from_secs(30))
+    // Máquinas sem GPU (CI, servidores) podem levar mais que 5 minutos no primeiro boot.
+    let limite_boot = Duration::from_secs(std::env::var("RDROID_BOOT_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(300));
+    let r = engine::wait_discovery(pid, &avd, Duration::from_secs(30))
         .map_err(|e| crate::error::Error(format!("{e}\n--- log do engine ---\n{}", engine::log_tail(&avd, 15))))?;
     let t_disc = t0.elapsed();
     let res: Result<()> = rt().block_on(async {
@@ -251,8 +266,8 @@ fn start(args: &[String]) -> Result<()> {
             if st.booted {
                 break;
             }
-            if t0.elapsed() > Duration::from_secs(300) {
-                bail!("o boot não terminou em 5 minutos");
+            if t0.elapsed() > limite_boot {
+                bail!("o boot não terminou em {} s (aumente com RDROID_BOOT_TIMEOUT=<segundos>)", limite_boot.as_secs());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -318,8 +333,7 @@ fn install(args: &[String]) -> Result<()> {
     let Some(apk) = args.get(1) else { bail!("informe o caminho do APK") };
     let r = need_running(&avd)?;
     rt().block_on(async {
-        adb::ensure_server(&sdk).await?;
-        let adb = Adb::new(r.serial());
+        let adb = adb_pronto(&sdk, &r).await?;
         adb.wait_online(Duration::from_secs(30)).await?;
         let t = Instant::now();
         adb.install(Path::new(apk), |_, _| {}).await?;
@@ -348,8 +362,7 @@ fn open_url(args: &[String]) -> Result<()> {
     let Some(url) = args.get(1) else { bail!("informe a URL") };
     let r = need_running(&avd)?;
     rt().block_on(async {
-        adb::ensure_server(&sdk).await?;
-        let out = Adb::new(r.serial()).shell(&format!("am start -a android.intent.action.VIEW -d {}", adb::sh_quote(url))).await?;
+        let out = adb_pronto(&sdk, &r).await?.shell(&format!("am start -a android.intent.action.VIEW -d {}", adb::sh_quote(url))).await?;
         print!("{out}");
         Ok(())
     })
@@ -361,11 +374,19 @@ fn reverse(args: &[String]) -> Result<()> {
     let port: u16 = args.get(1).ok_or("informe a porta")?.parse()?;
     let r = need_running(&avd)?;
     rt().block_on(async {
-        adb::ensure_server(&sdk).await?;
-        Adb::new(r.serial()).reverse(port, port).await?;
+        adb_pronto(&sdk, &r).await?.reverse(port, port).await?;
         println!("localhost:{port} do dispositivo → localhost:{port} do Mac");
         Ok(())
     })
+}
+
+/// Conexão adb com o dispositivo, esperando ele ficar online: logo depois do quick boot o adb
+/// ainda mostra o aparelho como "offline" por alguns segundos.
+async fn adb_pronto(sdk: &Sdk, r: &Running) -> Result<Adb> {
+    adb::ensure_server(sdk).await?;
+    let adb = Adb::new(r.serial());
+    adb.wait_online(Duration::from_secs(30)).await?;
+    Ok(adb)
 }
 
 fn shell(args: &[String]) -> Result<()> {
@@ -374,8 +395,7 @@ fn shell(args: &[String]) -> Result<()> {
     let r = need_running(&avd)?;
     let cmd = args[1..].join(" ");
     rt().block_on(async {
-        adb::ensure_server(&sdk).await?;
-        print!("{}", Adb::new(r.serial()).shell(&cmd).await?);
+        print!("{}", adb_pronto(&sdk, &r).await?.shell(&cmd).await?);
         Ok(())
     })
 }
@@ -387,7 +407,10 @@ fn create(args: &[String]) -> Result<()> {
     if images.is_empty() {
         bail!("nenhuma imagem de sistema instalada (use o SDK Manager do Android Studio)");
     }
-    let mut image = images[0].clone();
+    let Some(first) = images.iter().find(|i| i.compatible()) else {
+        bail!("nenhuma imagem de sistema para {} instalada (use o SDK Manager do Android Studio)", plataforma::host_abis().join(" ou "))
+    };
+    let mut image = first.clone();
     let mut profile = avd::PROFILES[0];
     let mut ram = 2048;
     let mut cores = 4;
@@ -396,6 +419,9 @@ fn create(args: &[String]) -> Result<()> {
         let val = args.get(i + 1).ok_or_else(|| format!("{} precisa de um valor", args[i]))?;
         match args[i].as_str() {
             "--image" => match images.iter().find(|im| im.rel_path.contains(val.as_str())) {
+                Some(im) if !im.compatible() => {
+                    bail!("a imagem {} é {}; este computador roda {}", im.rel_path, im.abi, plataforma::host_abis().join(" ou "))
+                }
                 Some(im) => image = im.clone(),
                 None => bail!("imagem \"{val}\" não encontrada (veja `rabbit-droid images`)"),
             },
@@ -572,8 +598,12 @@ mod tests {
 
     #[test]
     fn opcoes_de_inicio_sao_aplicadas() {
-        let o = parse_launch_opts(&avd_sem_preferencias(), &args(&["--cold", "--audio", "--ram", "3072", "--cores", "4", "--no-save"]))
-            .unwrap();
+        let o = parse_launch_opts(
+            &avd_sem_preferencias(),
+            &args(&["--cold", "--audio", "--ram", "3072", "--cores", "4", "--no-save", "--gpu", "swiftshader_indirect"]),
+        )
+        .unwrap();
+        assert_eq!(o.gpu.as_deref(), Some("swiftshader_indirect"));
         assert!(o.cold_boot);
         assert!(o.audio);
         assert!(!o.save_snapshot);
