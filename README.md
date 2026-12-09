@@ -27,6 +27,9 @@ Ele não reimplementa a virtualização. A máquina virtual é o engine oficial 
 
 <table>
   <tr>
+    <td align="center" valign="top" colspan="2"><img src="assets/telas/inicio.png" alt="Tela inicial do Rabbit Droid com três dispositivos, um deles rodando" width="480"><br><sub>Tela inicial: um dispositivo rodando, com memória e CPU ao vivo</sub></td>
+  </tr>
+  <tr>
     <td align="center" valign="top"><img src="assets/telas/dispositivo.png" alt="Rabbit Droid com um Pixel 9" width="270"><br><sub>Dispositivo e barra de botões</sub></td>
     <td align="center" valign="top"><img src="assets/telas/ferramentas.png" alt="Painel de ferramentas" width="468"><br><sub>Painel de ferramentas (⌘T)</sub></td>
   </tr>
@@ -192,7 +195,14 @@ O `doctor` mostra onde está o SDK, a versão e o binário do engine, se o adb e
 
 ### Crie e abra um dispositivo
 
-Pela janela, clique em **+ Novo dispositivo**. Pelo terminal:
+Pela janela, clique em **+ Novo dispositivo**. Cada dispositivo vira um cartão na tela inicial:
+
+- **Iniciar** liga o Android; **dois cliques** no cartão fazem o mesmo. O selo **Quick boot** indica que há um snapshot salvo e a abertura leva poucos segundos; **Boot completo**, que a próxima abertura liga o Android do zero.
+- Com o dispositivo rodando, o cartão mostra a memória e a CPU do engine, atualizadas a cada segundo, e os botões **Abrir** e **Desligar**.
+- O botão **•••** e o **clique com o botão direito** no cartão trazem boot a frio, nova janela, configurações, a pasta do dispositivo, apagar dados e excluir.
+- Em janelas largas, os cartões se organizam em duas ou três colunas.
+
+Pelo terminal:
 
 ```bash
 rabbit-droid create Meu_Pixel --device pixel_9 --image android-36
@@ -401,7 +411,7 @@ Um roteiro injeta mouse e teclado pelo mesmo caminho dos eventos reais e salva c
 RDROID_SCRIPT="wait ready; tap 0.5 0.5; sleep 800; shot /tmp/tela.png; stats; quit" rabbit-droid run Meu_Pixel
 ```
 
-Passos: `wait ready`, `wait frame`, `expect video` (falha se o último quadro estiver vazio; o app sai com erro), `sleep <ms>`, `shot <png>`, `tap <x> <y>`, `swipe <x0> <y0> <x1> <y1> <ms>`, `click <x> <y>`, `key cmd+ArrowLeft`, `type <texto>`, `mark <rótulo>`, `stats`, `reset-stats`, `focus` e `quit`. As coordenadas de `tap` e `swipe` vão de 0 a 1 na tela do aparelho. Em `key`, `cmd` é a tecla dos atalhos do sistema: ⌘ no macOS, Ctrl no Linux e no Windows.
+Passos: `wait ready`, `wait frame`, `expect video` (falha se o último quadro estiver vazio; o app sai com erro), `sleep <ms>`, `size <largura> <altura>`, `hover <x> <y>`, `shot <png>`, `tap <x> <y>`, `swipe <x0> <y0> <x1> <y1> <ms>`, `click <x> <y>`, `key cmd+ArrowLeft`, `type <texto>`, `mark <rótulo>`, `stats`, `reset-stats`, `focus` e `quit`. As coordenadas de `tap` e `swipe` vão de 0 a 1 na tela do aparelho. Em `key`, `cmd` é a tecla dos atalhos do sistema: ⌘ no macOS, Ctrl no Linux e no Windows.
 
 No Windows, defina a variável no PowerShell antes de abrir:
 
@@ -459,6 +469,7 @@ O ícone do app é Patch na edição **Maré**, do kit (`variacoes/patch-mare.pn
 | macOS | `assets/app/icone-macos-1024.png` | Encaixado no grid de ícones do macOS, com sombra. O script de empacotamento gera o `.icns` a partir dele |
 | Linux | `assets/linux/rabbit-droid-{48,128,256,512}.png` | Arte ocupando quase todo o quadrado, sem sombra, no tema de ícones `hicolor` |
 | Windows | `assets/windows/rabbit-droid.ico` | Sete tamanhos, de 16 a 256 px, embutido nos dois `.exe` e no instalador |
+| Tela inicial | `assets/app/patch-mare-144.png` e `assets/app/nome-negativo.png` | O Patch Maré recortado rente ao quadrado e o nome em Papel, embutidos no executável |
 
 Reserve uma margem x em todos os lados da assinatura. x equivale a 1/6 da largura do símbolo. A assinatura horizontal tem largura mínima de 144 px.
 

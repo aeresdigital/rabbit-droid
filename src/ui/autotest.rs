@@ -13,6 +13,8 @@
 //! tap 0.5 0.9           toca na tela do aparelho (coordenadas 0..1 da tela)
 //! swipe 0.5 0.8 0.5 0.3 400   arrasta na tela do aparelho em N ms
 //! click 20 40           clique do mouse em pontos da janela (botões da barra)
+//! hover 20 40           move o mouse para um ponto da janela, sem clicar
+//! size 900 640          muda o tamanho da janela (pontos)
 //! key cmd+ArrowLeft     tecla com modificadores (cmd, shift, ctrl, alt)
 //! type olá mundo        digita texto
 //! mark rótulo           escreve no stderr o tempo desde a abertura
@@ -57,6 +59,8 @@ enum Step {
     Tap(f32, f32),
     Swipe(f32, f32, f32, f32, Duration),
     Click(f32, f32),
+    Hover(f32, f32),
+    Size(f32, f32),
     Key(Key, Modifiers),
     Type(String),
     Mark(String),
@@ -128,6 +132,8 @@ fn parse(src: &str) -> Result<VecDeque<Step>, String> {
             "tap" if nums.len() == 2 => Step::Tap(nums[0], nums[1]),
             "swipe" if nums.len() == 5 => Step::Swipe(nums[0], nums[1], nums[2], nums[3], Duration::from_millis(nums[4] as u64)),
             "click" if nums.len() == 2 => Step::Click(nums[0], nums[1]),
+            "hover" if nums.len() == 2 => Step::Hover(nums[0], nums[1]),
+            "size" if nums.len() == 2 => Step::Size(nums[0], nums[1]),
             "key" => {
                 let (k, m) = parse_key(rest).ok_or_else(bad)?;
                 Step::Key(k, m)
@@ -318,6 +324,8 @@ impl Script {
                 Self::press(raw, p, true);
                 self.active = Active::Releasing(p);
             }
+            Step::Hover(x, y) => raw.events.push(Event::PointerMoved(pos2(*x, *y))),
+            Step::Size(w, h) => ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(*w, *h))),
             Step::Key(key, m) => {
                 for pressed in [true, false] {
                     raw.events.push(Event::Key { key: *key, physical_key: Some(*key), pressed, repeat: false, modifiers: *m });
@@ -356,8 +364,10 @@ mod tests {
 
     #[test]
     fn roteiro_confere_o_video() {
-        let s = parse("wait frame; expect video; quit").unwrap();
+        let s = parse("wait frame; expect video; size 900 640; hover 10 20; quit").unwrap();
         assert!(matches!(s[1], Step::ExpectVideo));
+        assert!(matches!(s[2], Step::Size(900.0, 640.0)));
+        assert!(matches!(s[3], Step::Hover(10.0, 20.0)));
         assert!(parse("expect audio").is_err());
     }
 

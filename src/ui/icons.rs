@@ -18,8 +18,11 @@ pub enum Icon {
     Terminal,
     Grid,
     More,
-    Stop,
     Refresh,
+    Plus,
+    Play,
+    Bolt,
+    Dot,
 }
 
 /// Pontos de um arco na grade lógica (ângulos em graus, eixo Y para baixo).
@@ -111,8 +114,23 @@ pub fn paint(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 p.circle_filled(pt(x, 10.0), 1.5 * u, color);
             }
         }
-        Icon::Stop => {
-            p.rect_filled(Rect::from_min_max(pt(5.8, 5.8), pt(14.2, 14.2)), 1.6 * u, color);
+        Icon::Plus => {
+            line(&[(10.0, 4.0), (10.0, 16.0)]);
+            line(&[(4.0, 10.0), (16.0, 10.0)]);
+        }
+        Icon::Play => {
+            let pts = [(6.0, 4.0), (16.0, 10.0), (6.0, 16.0)].iter().map(|&(x, y)| pt(x, y)).collect();
+            p.add(Shape::convex_polygon(pts, color, Stroke::new(1.2 * u, color)));
+        }
+        Icon::Bolt => {
+            let pts: Vec<_> =
+                [(11.5, 2.5), (4.5, 11.0), (9.5, 11.0), (8.5, 17.5), (15.5, 9.0), (10.5, 9.0)].iter().map(|&(x, y)| pt(x, y)).collect();
+            // O raio não é convexo: preenche as duas metades.
+            p.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[2], pts[5]], color, Stroke::NONE));
+            p.add(Shape::convex_polygon(vec![pts[2], pts[3], pts[4], pts[5]], color, Stroke::NONE));
+        }
+        Icon::Dot => {
+            p.circle_filled(pt(10.0, 10.0), 4.2 * u, color);
         }
         Icon::Refresh => {
             p.add(Shape::line(arc(10.0, 10.0, 6.0, -30.0, 250.0).iter().map(|&(x, y)| pt(x, y)).collect(), st));
@@ -148,4 +166,71 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, size: f32, active: bo
         paint(ui.painter(), rect.shrink(size * 0.24), icon, fg);
     }
     resp.on_hover_text(tooltip)
+}
+
+/// Botão com ícone opcional e texto. O principal é preenchido com o acento da marca.
+pub fn action_button(ui: &mut Ui, icon: Option<Icon>, text: &str, primary: bool) -> Response {
+    use super::theme;
+    let font = egui::FontId::proportional(13.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER);
+    let icon_w = if icon.is_some() { 18.0 } else { 0.0 };
+    let pad = 14.0;
+    let size = vec2((galley.size().x + icon_w + 2.0 * pad).max(78.0), 30.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let enabled = ui.is_enabled();
+        let down = resp.is_pointer_button_down_on();
+        let (bg, fg, stroke) = if primary {
+            let bg = if !enabled {
+                theme::ACCENT.gamma_multiply(0.35)
+            } else if down {
+                Color32::from_rgb(0x93, 0xBA, 0x84)
+            } else if resp.hovered() {
+                Color32::from_rgb(0xBC, 0xDD, 0xAF)
+            } else {
+                theme::ACCENT
+            };
+            (bg, theme::ON_ACCENT, Stroke::NONE)
+        } else {
+            let bg = if down {
+                theme::BORDER
+            } else if resp.hovered() {
+                theme::CARD_HOVER
+            } else {
+                Color32::TRANSPARENT
+            };
+            let fg = if enabled { theme::TEXT } else { theme::MUTED.gamma_multiply(0.6) };
+            (bg, fg, Stroke::new(1.0, if resp.hovered() { theme::MUTED } else { theme::BORDER }))
+        };
+        let p = ui.painter();
+        p.rect(rect, 8.0, bg, stroke, StrokeKind::Inside);
+        let content_w = icon_w + galley.size().x;
+        let mut x = rect.center().x - content_w / 2.0;
+        if let Some(icon) = icon {
+            paint(p, Rect::from_center_size(pos2(x + 6.5, rect.center().y), vec2(13.0, 13.0)), icon, fg);
+            x += icon_w;
+        }
+        p.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, fg);
+    }
+    resp
+}
+
+/// Selo pequeno com ícone opcional, para estados ("Rodando", "Quick boot").
+pub fn pill(ui: &mut Ui, icon: Option<Icon>, text: &str, fg: Color32, bg: Color32, stroke: Color32) -> Response {
+    let font = egui::FontId::proportional(11.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
+    let icon_w = if icon.is_some() { 13.0 } else { 0.0 };
+    let size = vec2(galley.size().x + icon_w + 16.0, 19.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect(rect, 9.5, bg, Stroke::new(1.0, stroke), StrokeKind::Inside);
+        let mut x = rect.left() + 8.0;
+        if let Some(icon) = icon {
+            paint(p, Rect::from_center_size(pos2(x + 4.5, rect.center().y), vec2(10.0, 10.0)), icon, fg);
+            x += icon_w;
+        }
+        p.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, fg);
+    }
+    resp
 }

@@ -38,9 +38,36 @@ impl Avd {
     pub fn sysdir(&self) -> &str {
         self.config.get_or("image.sysdir.1", "")
     }
+    /// Nível de API da imagem, ex.: "36.1".
+    pub fn api(&self) -> Option<&str> {
+        self.sysdir().split('/').find_map(|p| p.strip_prefix("android-"))
+    }
+    /// Ex.: "Android 16".
+    pub fn android_version(&self) -> Option<String> {
+        android_version(self.api()?)
+    }
+    /// Nome curto do tipo de imagem: "Google Play", "Google APIs", "AOSP"…
+    pub fn system_tag(&self) -> Option<String> {
+        let ids = self.config.get("tag.ids").or(self.config.get("tag.id")).unwrap_or("");
+        let principal = ids.split(',').find(|id| *id != "page_size_16kb").unwrap_or("");
+        let nome = match principal {
+            "google_apis_playstore" | "google_apis_playstore_ps16k" => "Google Play",
+            "google_apis" | "google_apis_ps16k" => "Google APIs",
+            "default" => "AOSP",
+            "android-tv" | "google-tv" => "TV",
+            "android-wear" | "wear" => "Wear OS",
+            "android-automotive" | "android-automotive-playstore" => "Automotive",
+            _ => return self.config.get("tag.display").filter(|t| !t.is_empty()).map(str::to_string),
+        };
+        Some(nome.to_string())
+    }
+    /// Imagem com páginas de memória de 16 KB (para testar apps nesse modo).
+    pub fn page_16k(&self) -> bool {
+        self.config.get("tag.ids").is_some_and(|ids| ids.contains("16k")) || self.sysdir().contains("16k")
+    }
     /// Ex.: "API 36.1 · Google Play".
     pub fn api_label(&self) -> String {
-        let api = self.sysdir().split('/').find_map(|p| p.strip_prefix("android-")).unwrap_or("?").to_string();
+        let api = self.api().unwrap_or("?").to_string();
         match self.config.get("tag.display") {
             Some(tag) if !tag.is_empty() => format!("API {api} · {tag}"),
             _ => format!("API {api}"),
@@ -59,6 +86,27 @@ impl Avd {
     pub fn prefs_path(&self) -> PathBuf {
         self.dir.join("rabbit-droid.ini")
     }
+}
+
+/// Versão do Android de um nível de API ("36.1" → "Android 16"). Da API 29 à 31 a versão é a API
+/// menos 19; depois do 12L (API 32), a API menos 20.
+pub fn android_version(api: &str) -> Option<String> {
+    let major: u32 = api.split(['.', '-']).next()?.parse().ok()?;
+    let v = match major {
+        21 => "5.0",
+        22 => "5.1",
+        23 => "6",
+        24 => "7.0",
+        25 => "7.1",
+        26 => "8.0",
+        27 => "8.1",
+        28 => "9",
+        29..=31 => return Some(format!("Android {}", major - 19)),
+        32 => "12L",
+        33.. => return Some(format!("Android {}", major - 20)),
+        _ => return None,
+    };
+    Some(format!("Android {v}"))
 }
 
 pub fn android_user_home() -> PathBuf {
@@ -277,6 +325,30 @@ pub fn disk_usage(dir: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versao_do_android_pela_api() {
+        assert_eq!(android_version("36.1").as_deref(), Some("Android 16"));
+        assert_eq!(android_version("37.0").as_deref(), Some("Android 17"));
+        assert_eq!(android_version("34").as_deref(), Some("Android 14"));
+        assert_eq!(android_version("32").as_deref(), Some("Android 12L"));
+        assert_eq!(android_version("31").as_deref(), Some("Android 12"));
+        assert_eq!(android_version("29").as_deref(), Some("Android 10"));
+        assert_eq!(android_version("28").as_deref(), Some("Android 9"));
+        assert_eq!(android_version("Baklava"), None);
+    }
+
+    #[test]
+    fn nome_curto_da_imagem() {
+        let mut a = Avd { name: "x".into(), ini_path: "x.ini".into(), dir: "x.avd".into(), config: Ini::default() };
+        a.config.set("tag.display", "Google APIs PlayStore");
+        a.config.set("tag.ids", "google_apis_playstore,page_size_16kb");
+        a.config.set("image.sysdir.1", "system-images/android-37.0/google_apis_playstore_ps16k/arm64-v8a/");
+        assert_eq!(a.system_tag().as_deref(), Some("Google Play"));
+        assert!(a.page_16k());
+        assert_eq!(a.api(), Some("37.0"));
+        assert_eq!(a.android_version().as_deref(), Some("Android 17"));
+    }
 
     #[test]
     fn sanitize_name_gera_um_id_valido_para_o_engine() {

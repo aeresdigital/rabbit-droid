@@ -31,6 +31,8 @@ pub mod theme {
     /// Papel #F5F1E7.
     pub const TEXT: Color32 = Color32::from_rgb(0xF5, 0xF1, 0xE7);
     pub const MUTED: Color32 = Color32::from_rgb(0xA4, 0xB3, 0xA9);
+    /// Entre o Papel e o texto secundário: informação importante, mas não título.
+    pub const SOFT: Color32 = Color32::from_rgb(0xD6, 0xDB, 0xD1);
     /// Sálvia #A9CD9B.
     pub const ACCENT: Color32 = Color32::from_rgb(0xA9, 0xCD, 0x9B);
     /// Texto sobre o acento (Floresta).
@@ -83,7 +85,7 @@ pub mod theme {
     }
 }
 
-const HOME_SIZE: egui::Vec2 = vec2(500.0, 620.0);
+const HOME_SIZE: egui::Vec2 = vec2(600.0, 640.0);
 
 enum Screen {
     Home,

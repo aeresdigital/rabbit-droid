@@ -1,9 +1,13 @@
-//! Marca Rabbit Droid (kit Rabbit Squad): assinatura da tela inicial e ícone do Dock.
-//! As imagens vêm de `assets/app/` e ficam embutidas no executável.
+//! Marca Rabbit Droid (kit Rabbit Squad): logo da tela inicial e ícone do Dock.
+//! As imagens vêm de `assets/app/` e ficam embutidas no executável. A logo é o Patch na edição
+//! Maré (o mesmo coelho do ícone do app) ao lado do nome em Avenir Next Heavy, cor Papel.
 
-use eframe::egui::{self, ColorImage, IconData, TextureHandle, TextureOptions};
+use eframe::egui::{self, ColorImage, IconData, TextureFilter, TextureHandle, TextureOptions};
 
-const ASSINATURA_NEGATIVA: &[u8] = include_bytes!("../../assets/app/assinatura-negativa.png");
+/// Patch Maré recortado rente ao quadrado arredondado, 144 px.
+const LOGO_PATCH: &[u8] = include_bytes!("../../assets/app/patch-mare-144.png");
+/// "Rabbit Droid" em Papel sobre fundo transparente, 72 px de altura.
+const NOME_NEGATIVO: &[u8] = include_bytes!("../../assets/app/nome-negativo.png");
 const ICONE_PATCH: &[u8] = include_bytes!("../../assets/app/icone-dock-256.png");
 
 /// Decodifica um PNG de 8 bits (RGB ou RGBA) para RGBA.
@@ -39,15 +43,27 @@ pub fn app_icon() -> Option<IconData> {
     Some(IconData { rgba, width, height })
 }
 
-/// Assinatura horizontal negativa (Papel sobre Floresta). Carregada uma vez por contexto.
-pub fn signature(ctx: &egui::Context) -> Option<TextureHandle> {
-    let id = egui::Id::unique("rabbit-droid-assinatura");
+/// Textura de um PNG embutido, carregada uma vez por contexto. Usa mipmaps: as imagens são
+/// maiores que o tamanho na tela, para ficarem nítidas em telas Retina e com escala de 150 %.
+fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<TextureHandle> {
+    let id = egui::Id::unique(("rabbit-droid-marca", name));
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return Some(t);
     }
-    let (w, h, rgba) = decode(ASSINATURA_NEGATIVA)?;
+    let (w, h, rgba) = decode(bytes)?;
     let img = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-    let tex = ctx.load_texture("rabbit-droid-assinatura", img, TextureOptions::LINEAR);
+    let opts = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
+    let tex = ctx.load_texture(name, img, opts);
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     Some(tex)
+}
+
+/// O Patch Maré, símbolo do app.
+pub fn logo(ctx: &egui::Context) -> Option<TextureHandle> {
+    texture(ctx, "patch-mare", LOGO_PATCH)
+}
+
+/// O nome "Rabbit Droid" da marca, para fundos escuros.
+pub fn name(ctx: &egui::Context) -> Option<TextureHandle> {
+    texture(ctx, "nome-negativo", NOME_NEGATIVO)
 }

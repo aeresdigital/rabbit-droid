@@ -23,6 +23,14 @@ pub const GERENCIADOR_ARQUIVOS: &str = if cfg!(target_os = "macos") {
     "gerenciador de arquivos"
 };
 pub const NOME_MESA: &str = if cfg!(target_os = "macos") { "Mesa" } else { "Área de Trabalho" };
+/// O app do sistema que mostra memória e CPU de cada processo.
+pub const MONITOR_SISTEMA: &str = if cfg!(target_os = "macos") {
+    "Monitor de Atividade"
+} else if cfg!(windows) {
+    "Gerenciador de Tarefas"
+} else {
+    "monitor do sistema"
+};
 
 /// Fontes do sistema com setas e símbolos de teclado, que as fontes embutidas do egui não têm.
 pub fn symbol_fonts() -> Vec<PathBuf> {
