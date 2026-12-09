@@ -29,6 +29,7 @@ fn codigo(r: error::Result<()>) -> i32 {
 
 /// `rabbit-droid [comando] [argumentos]`. Devolve o código de saída do processo.
 pub fn main_cli(args: Vec<String>) -> i32 {
+    plataforma::preparar_processo();
     match args.first().map(String::as_str) {
         Some("help" | "--help" | "-h") => {
             print!("{}", cli::HELP);
@@ -47,6 +48,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
 /// Só a janela: a lista de dispositivos, ou `run <avd> [opções]` para abrir um dispositivo.
 /// Sem console para mostrar erros, eles aparecem numa caixa de diálogo.
 pub fn main_janela(args: Vec<String>) -> i32 {
+    plataforma::preparar_processo();
     let r = match args.first().map(String::as_str) {
         Some("run" | "ui") => cli::run_window(&args[1..]),
         _ => ui::run(None),

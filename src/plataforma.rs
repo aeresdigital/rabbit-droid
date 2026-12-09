@@ -202,6 +202,26 @@ pub fn open_path(p: &Path) {
     let _ = Command::new(program).arg(p).spawn();
 }
 
+/// Ajustes do processo, feitos uma vez ao iniciar.
+///
+/// No Windows, um processo filho herda todos os handles herdáveis do pai, inclusive os pipes de
+/// saída do terminal. O servidor do adb e o engine seguem rodando depois que o Rabbit Droid fecha
+/// e manteriam esses pipes abertos: `$x = rabbit-droid shell ...` no PowerShell nunca terminaria.
+/// Um filho que precisa da saída recebe a sua própria cópia (`Stdio::inherit` duplica o handle).
+pub fn preparar_processo() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation};
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            let h = GetStdHandle(id);
+            if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
 /// Prepara um processo filho para seguir vivo e sem janela de console depois que o Rabbit Droid fechar.
 pub fn detach(cmd: &mut Command) {
     #[cfg(unix)]

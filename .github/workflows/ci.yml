@@ -239,6 +239,7 @@ jobs:
 
       - name: Usar o Android pela linha de comando
         if: steps.kvm.outputs.ok == 'true'
+        timeout-minutes: 5
         run: |
           echo "Android $(rabbit-droid shell "$AVD" getprop ro.build.version.release)"
           rabbit-droid shell "$AVD" getprop ro.product.cpu.abi
@@ -443,6 +444,7 @@ jobs:
 
       - name: Usar o Android pela linha de comando
         if: steps.accel.outputs.ok == 'true'
+        timeout-minutes: 5
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           Write-Output "Android $(rabbit-droid shell $env:AVD getprop ro.build.version.release)"
