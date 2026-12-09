@@ -339,16 +339,29 @@ O `start` espera o boot por até 5 minutos. Em máquinas lentas, aumente com `RD
 
 ## Estado do projeto
 
-Verificado com um dispositivo real:
+**macOS**, verificado num Mac com Apple Silicon e um dispositivo real:
 
 - Abertura com quick boot, boot completo e reconexão a um dispositivo já ligado
 - Vídeo por memória compartilhada, com quadros já girados pelo engine
 - Toque com coordenadas conferidas no `getevent` do Android, arrasto e a tecla Voltar
 - Painel de ferramentas, desempenho e logcat
 - Desligamento ao fechar a janela, salvando o snapshot
-- Comandos `start`, `stop`, `install`, `shot`, `open`, `reverse` e `list`
+- Comandos `start`, `stop`, `install`, `shot`, `open`, `reverse`, `shell` e `list`
 
-A cada push, o CI confere a formatação, o clippy sem avisos, os testes unitários, o empacotamento do app, a linha de comando e a abertura da janela.
+**Linux e Windows**, verificados a cada execução do CI com um Android 14 x86_64 de verdade, sem GPU:
+
+| | Linux (KVM) | Windows (WHPX) |
+| --- | --- | --- |
+| Pacote | `.deb` instalado num Ubuntu 24.04 limpo | `.zip` extraído num Windows Server 2025 limpo; instalador testado à parte |
+| Portas do engine publicadas | 0,6 a 0,8 s | 11 a 12 s |
+| Boot completo, sem GPU | 33 a 39 s | 105 a 120 s |
+| `shell`, `open` e `shot` | ok | ok |
+| Janela com o vídeo do Android | ok (X11 por Xvfb) | ok |
+| Desligar | 1,4 a 1,7 s | 1,6 s |
+
+Os tempos de boot do CI usam renderização por software em máquinas de 2 a 4 núcleos; num computador com GPU e quick boot, o Android abre em poucos segundos. Ainda não foram verificados no Linux e no Windows: sessões Wayland, GPUs reais (`--gpu host`/`auto`), toque e teclado na janela, e o painel de ferramentas.
+
+A cada push, o CI confere a formatação, o clippy sem avisos nos três sistemas, os testes unitários, os pacotes, a linha de comando e a abertura da janela. Nos jobs com Android, o passo `expect video` do autoteste reprova a execução se a janela não mostrar a tela do aparelho.
 
 ## Como funciona
 
